@@ -297,6 +297,31 @@ export const adminAttempts = pgTable(
   t => [index('admin_attempts_ip_idx').on(t.ipHash, t.createdAt)],
 )
 
+/**
+ * Sessions de l'espace de suivi fermées avant leur terme.
+ *
+ * Le jeton de session est sans état : il porte sa date d'expiration et sa
+ * signature, rien d'autre. « Se déconnecter » effaçait le cookie du
+ * navigateur, mais le jeton restait valable huit heures — vérifié le
+ * 16 décembre 2026 : rejoué après la déconnexion, il ouvrait toujours la liste
+ * des demandes. Un cookie copié avant la déconnexion survivait donc à celle-ci.
+ *
+ * La déconnexion inscrit ici l'**empreinte** du jeton, jamais le jeton
+ * lui-même, jusqu'à son expiration ; la purge nocturne efface le reste.
+ */
+export const adminRevokedSessions = pgTable(
+  'admin_revoked_sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** SHA-256 du jeton révoqué. */
+    tokenHash: varchar('token_hash', { length: 64 }).notNull().unique(),
+    /** Expiration du jeton : au-delà, l'inscription n'a plus d'objet. */
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  t => [index('admin_revoked_sessions_expires_idx').on(t.expiresAt)],
+)
+
 /* ── Relations ────────────────────────────────────────────────────────────── */
 
 export const branchesRelations = relations(branches, ({ many }) => ({

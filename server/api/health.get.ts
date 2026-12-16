@@ -9,7 +9,10 @@
  * code que les services de surveillance interprètent comme une panne.
  *
  * Aucun détail interne n'est publié — ni version, ni chemin, ni message
- * d'erreur : l'adresse est publique par nécessité.
+ * d'erreur, ni durée de fonctionnement : l'adresse est publique par
+ * nécessité. La durée, publiée jusqu'au 16 décembre 2026, disait à qui
+ * l'interrogeait quand une instance venait de (re)démarrer — de quoi caler
+ * une attaque sur un compteur en mémoire tout juste remis à zéro.
  */
 import { sql } from 'drizzle-orm'
 import { useDb } from '../database/client'
@@ -40,6 +43,5 @@ export default defineEventHandler(async (event) => {
   return {
     ok: healthy,
     database,
-    uptime: Math.round(process.uptime()),
   }
 })

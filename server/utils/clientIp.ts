@@ -87,6 +87,57 @@ function fromForwardedFor(header: string, hops: number): string {
   return entries[Math.max(0, index)] ?? ''
 }
 
+/**
+ * Les huit groupes d'une adresse IPv6, développés et sans zéros de tête, ou
+ * `null` si l'écriture n'en est pas une.
+ */
+function expandIpv6(address: string): string[] | null {
+  let value = address.toLowerCase()
+
+  // IPv4 embarquée en fin d'adresse (« 64:ff9b::1.2.3.4 ») : deux groupes.
+  const embedded = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(value)
+  if (embedded) {
+    const octets = embedded[1]!.split('.').map(Number)
+    if (octets.some(o => o > 255)) return null
+    const [a, b, c, d] = octets as [number, number, number, number]
+    value = `${value.slice(0, -embedded[1]!.length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
+  }
+
+  const halves = value.split('::')
+  if (halves.length > 2) return null
+
+  const head = halves[0] ? halves[0].split(':') : []
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  const missing = 8 - head.length - tail.length
+
+  if (halves.length === 1 && head.length !== 8) return null
+  if (halves.length === 2 && missing < 1) return null
+
+  const groups = [...head, ...Array.from({ length: halves.length === 2 ? missing : 0 }, () => '0'), ...tail]
+  if (groups.length !== 8 || groups.some(g => !/^[0-9a-f]{1,4}$/.test(g))) return null
+
+  return groups.map(g => g.replace(/^0+(?=.)/, ''))
+}
+
+/**
+ * Ce que l'on compte pour la limitation de débit : l'adresse IPv4 elle-même,
+ * mais le **préfixe /64** d'une adresse IPv6.
+ *
+ * Un abonné IPv6 ne reçoit pas une adresse, il en reçoit au moins 2⁶⁴ : sa box
+ * lui délègue un /64 entier, souvent un /56. Compter à l'adresse revenait à
+ * offrir un quota neuf à chaque requête — un robot change les 64 bits de
+ * droite à volonté et traverse « dix demandes par heure » comme s'il n'y
+ * avait rien. Le /64 est la plus petite unité qu'un abonné ne choisit pas.
+ */
+export function rateLimitSubject(ip: string): string {
+  if (!ip.includes(':')) return ip
+
+  const groups = expandIpv6(ip.split('%')[0] ?? ip)
+  if (!groups) return ip
+
+  return `${groups.slice(0, 4).join(':')}::/64`
+}
+
 export interface ClientIpOptions {
   /** Ce qui se trouve devant l'application. */
   trustedProxy: TrustedProxy

@@ -19,7 +19,7 @@ const querySchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
-  requireAdmin(event)
+  await requireAdmin(event)
 
   const db = useDb()
   if (!db) {

@@ -22,7 +22,7 @@
 import { createHash } from 'node:crypto'
 import { useDb } from '../database/client'
 import * as schema from '../database/schema'
-import { getClientIp, parseTrustedProxy } from '../utils/clientIp'
+import { getClientIp, parseTrustedProxy, rateLimitSubject } from '../utils/clientIp'
 import { countAcknowledgements, findDuplicateQuote, shouldAcknowledge } from '../utils/quoteGuards'
 import { notifyQuote } from '../utils/quoteNotification'
 import { isQuoteRateLimited } from '../utils/rateLimit'
@@ -73,7 +73,8 @@ export default defineEventHandler(async (event) => {
     trustedProxy: parseTrustedProxy(config.security.trustedProxy),
     hops: Number(config.security.trustedProxyHops || 1),
   })
-  const ipHash = ip ? createHash('sha256').update(ip).digest('hex').slice(0, 64) : null
+  // IPv6 : le préfixe /64, pas l'adresse — cf. `rateLimitSubject`.
+  const ipHash = ip ? createHash('sha256').update(rateLimitSubject(ip)).digest('hex').slice(0, 64) : null
   const limit = Number(config.quoteRateLimitPerHour || 10)
 
   if (ipHash) {

@@ -11,6 +11,7 @@
  */
 import { QUOTE_RETENTION_MONTHS } from '#shared/utils/legalData'
 import { useDb } from '../../database/client'
+import { purgeRevokedSessions } from '../../utils/adminRevocation'
 import { anonymiseExpiredQuotes } from '../../utils/quoteRetention'
 import { purgeAdminAttempts } from '../../utils/rateLimit'
 
@@ -21,6 +22,8 @@ interface AnonymiseTaskResult {
   cutoff?: string
   /** Tentatives de connexion effacées au même passage. */
   tentatives?: number
+  /** Révocations de sessions déjà expirées, effacées au même passage. */
+  revocations?: number
   error?: string
 }
 
@@ -57,7 +60,16 @@ export default defineTask({
         console.error('[admin] purge des tentatives impossible :', error)
       }
 
-      return { result: { count, cutoff: cutoff.toISOString(), tentatives } }
+      // Une révocation ne sert que jusqu'à l'expiration du jeton qu'elle vise.
+      let revocations: number | undefined
+      try {
+        revocations = await purgeRevokedSessions(db)
+      }
+      catch (error) {
+        console.error('[admin] purge des révocations impossible :', error)
+      }
+
+      return { result: { count, cutoff: cutoff.toISOString(), tentatives, revocations } }
     }
     catch (error) {
       // Une purge qui échoue ne doit pas faire tomber le serveur : elle

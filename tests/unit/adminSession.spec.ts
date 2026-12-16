@@ -5,7 +5,11 @@ import {
   isPasswordValid,
   MIN_PASSWORD_LENGTH,
   passwordWeakness,
+  SESSION_COOKIE,
   SESSION_TTL_MS,
+  sessionCookieName,
+  tokenExpiry,
+  tokenFingerprint,
   verifySessionToken,
 } from '../../server/utils/adminSession'
 
@@ -77,5 +81,35 @@ describe('qualité du mot de passe', () => {
 
   it('laisse passer un mot de passe correct', () => {
     expect(passwordWeakness(MOT_DE_PASSE)).toBeNull()
+  })
+})
+
+describe('cookie et révocation (audit du 16 décembre 2026)', () => {
+  it('porte le préfixe __Host- en production : ni sous-domaine ni HTTP ne peuvent le poser', () => {
+    expect(SESSION_COOKIE.startsWith('__Host-')).toBe(true)
+    expect(sessionCookieName(false)).toBe(SESSION_COOKIE)
+    // En local, pas de HTTPS : le préfixe rendrait le cookie inutilisable.
+    expect(sessionCookieName(true)).not.toMatch(/^__Host-/)
+  })
+
+  it('lit l’expiration d’un jeton, et rien d’autre', () => {
+    const expiresAt = 1_800_000_000_000
+    expect(tokenExpiry(createSessionToken(MOT_DE_PASSE, expiresAt))).toBe(expiresAt)
+    expect(tokenExpiry(undefined)).toBeNull()
+    expect(tokenExpiry('sans-point')).toBeNull()
+    expect(tokenExpiry('abc.signature')).toBeNull()
+  })
+
+  it('retient une empreinte du jeton, jamais le jeton lui-même', () => {
+    const jeton = createSessionToken(MOT_DE_PASSE, Date.now() + 1000)
+    const empreinte = tokenFingerprint(jeton)
+    expect(empreinte).toMatch(/^[0-9a-f]{64}$/)
+    expect(empreinte).not.toContain(jeton.split('.')[1])
+    expect(tokenFingerprint(jeton)).toBe(empreinte)
+  })
+
+  it('refuse un jeton signé avec un autre mot de passe', () => {
+    const jeton = createSessionToken('un-autre-mot-de-passe-long', Date.now() + 60_000)
+    expect(verifySessionToken(jeton, MOT_DE_PASSE)).toBe(false)
   })
 })

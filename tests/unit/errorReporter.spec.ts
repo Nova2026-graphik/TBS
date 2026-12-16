@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   ALERT_WINDOW_MS,
   buildErrorReport,
+  createAlertWindow,
+  createBudget,
   formatAlertBody,
   formatLogLine,
   isReportable,
@@ -93,5 +95,35 @@ describe('fenêtre anti-inondation', () => {
 
     expect(a.signature).toBe(b.signature)
     expect(a.signature).not.toBe(c.signature)
+  })
+})
+
+describe('fenêtre d’alertes bornée (audit du 16 décembre 2026)', () => {
+  it('ne grandit pas au-delà de sa capacité, quoi qu’on envoie', () => {
+    const fenetre = createAlertWindow(100)
+    const t0 = 1_000_000
+    for (let i = 0; i < 10_000; i++) fenetre.shouldAlert(`signature-${i}`, t0 + i)
+    expect(fenetre.size()).toBe(100)
+  })
+
+  it('reste rapide sous l’inondation — l’ancienne purge était quadratique', () => {
+    const fenetre = createAlertWindow()
+    const debut = performance.now()
+    for (let i = 0; i < 50_000; i++) fenetre.shouldAlert(`s-${i}`, 1_000_000 + i)
+    expect(performance.now() - debut).toBeLessThan(1000)
+  })
+
+  it('refait de la place une fois la fenêtre écoulée', () => {
+    const fenetre = createAlertWindow(2)
+    expect(fenetre.shouldAlert('a', 0)).toBe(true)
+    expect(fenetre.shouldAlert('b', 0)).toBe(true)
+    expect(fenetre.shouldAlert('c', 1)).toBe(false)
+    expect(fenetre.shouldAlert('c', ALERT_WINDOW_MS + 1)).toBe(true)
+  })
+
+  it('plafonne les courriels d’alerte sur une fenêtre glissante', () => {
+    const budget = createBudget(3, 1000)
+    expect([budget.take(0), budget.take(1), budget.take(2), budget.take(3)]).toEqual([true, true, true, false])
+    expect(budget.take(1000)).toBe(true)
   })
 })

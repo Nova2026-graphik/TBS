@@ -3,6 +3,8 @@ import {
   isAdminRateLimited,
   isQuoteRateLimited,
   isRateLimitedInMemory,
+  MAX_MEMORY_BUCKETS,
+  memoryBucketCount,
   recordAdminFailure,
   resetRateLimitMemory,
   WINDOW_MS,
@@ -169,5 +171,16 @@ describe('limiteur de la page de connexion', () => {
     // Le refus d'accès a déjà eu lieu : une écriture manquée ne doit pas
     // transformer un 401 en 500, ce qui renseignerait l'attaquant.
     await expect(recordAdminFailure(enPanne, 'ip')).resolves.toBeUndefined()
+  })
+})
+
+describe('limiteur en mémoire borné (audit du 16 décembre 2026)', () => {
+  it('ne retient pas plus de clés que sa capacité, et reste rapide', () => {
+    resetRateLimitMemory()
+    const debut = performance.now()
+    for (let i = 0; i < MAX_MEMORY_BUCKETS * 3; i++) isRateLimitedInMemory(`ip-${i}`, 10, 1_000_000 + i)
+    expect(memoryBucketCount()).toBeLessThanOrEqual(MAX_MEMORY_BUCKETS)
+    expect(performance.now() - debut).toBeLessThan(2000)
+    resetRateLimitMemory()
   })
 })

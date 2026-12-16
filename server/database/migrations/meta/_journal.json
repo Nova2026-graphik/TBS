@@ -57,6 +57,13 @@
       "when": 1789463635268,
       "tag": "0007_nappy_patriot",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797417134210,
+      "tag": "0008_admin_revoked_sessions",
+      "breakpoints": true
     }
   ]
 }

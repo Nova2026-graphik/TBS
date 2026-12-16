@@ -57,22 +57,53 @@ function countInMemory(key: string, now: number): number {
   return (memoryBuckets.get(key) ?? []).filter(t => now - t < WINDOW_MS).length
 }
 
-/** Ajoute un coup, et purge par occasion pour borner la croissance de la Map. */
-function recordInMemory(key: string, now: number): void {
-  const hits = (memoryBuckets.get(key) ?? []).filter(t => now - t < WINDOW_MS)
-  hits.push(now)
-  memoryBuckets.set(key, hits)
+/** Clés retenues au plus par la fenêtre en mémoire. */
+export const MAX_MEMORY_BUCKETS = 5000
 
-  if (memoryBuckets.size > 5000) {
-    for (const [k, v] of memoryBuckets) {
-      if (!v.some(t => now - t < WINDOW_MS)) memoryBuckets.delete(k)
+/** Intervalle minimal entre deux purges complètes. */
+const MEMORY_PURGE_INTERVAL_MS = 60 * 1000
+
+let lastMemoryPurge = Number.NEGATIVE_INFINITY
+
+/**
+ * Ajoute un coup, en bornant la Map.
+ *
+ * L'ancienne purge parcourait toute la Map à **chaque** coup dès 5 000 clés —
+ * un coût quadratique dès que les clés sont jeunes, c'est-à-dire précisément
+ * quand on est inondé. Désormais : une purge complète au plus par minute, et
+ * si la Map reste pleine, la clé la plus ancienne cède sa place (une `Map`
+ * itère dans l'ordre d'insertion). Coût et mémoire bornés.
+ */
+function recordInMemory(key: string, now: number): void {
+  const existing = memoryBuckets.get(key)
+  const hits = (existing ?? []).filter(t => now - t < WINDOW_MS)
+  hits.push(now)
+
+  if (!existing && memoryBuckets.size >= MAX_MEMORY_BUCKETS) {
+    if (now - lastMemoryPurge >= MEMORY_PURGE_INTERVAL_MS) {
+      lastMemoryPurge = now
+      for (const [k, v] of memoryBuckets) {
+        if (!v.some(t => now - t < WINDOW_MS)) memoryBuckets.delete(k)
+      }
+    }
+    if (memoryBuckets.size >= MAX_MEMORY_BUCKETS) {
+      const oldest = memoryBuckets.keys().next().value
+      if (oldest !== undefined) memoryBuckets.delete(oldest)
     }
   }
+
+  memoryBuckets.set(key, hits)
 }
 
 /** Remet le compteur en mémoire à zéro (tests). */
 export function resetRateLimitMemory(): void {
   memoryBuckets.clear()
+  lastMemoryPurge = Number.NEGATIVE_INFINITY
+}
+
+/** Clés retenues en mémoire (tests). */
+export function memoryBucketCount(): number {
+  return memoryBuckets.size
 }
 
 /**
