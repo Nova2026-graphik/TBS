@@ -48,7 +48,7 @@ const DEROGATIONS = [
       + 'n\'y a pas d\'entrée par où pousser la collection surdimensionnée que '
       + 'l\'avis décrit.',
     leve: 'Aucun correctif dans la lignée 3 : l\'avis vise tout ce qui précède '
-      + 'zod 4.6.6, et @nuxt/content 3.16.2, la dernière version, exige '
+      + 'zod 4.6.6, et @nuxt/content 3.17.0, la dernière version (revérifié le 16 décembre 2026), exige '
       + 'zod ^3.25.76 ; npm ne propose qu\'une rétrogradation en 2.13.4. À '
       + 'retirer dès que @nuxt/content passe à zod 4.',
   },
