@@ -5,9 +5,11 @@
  * réponse. La politique vit ici, isolée de h3, pour rester lisible et
  * vérifiable sans démarrer le serveur.
  *
- * La CSP est en `Report-Only` par défaut : on relève les violations réelles
- * dans la console du navigateur, puis on bascule en mode bloquant avec
- * `NUXT_SECURITY_CSP_MODE=enforce` (voir README, section « Sécurité »).
+ * La CSP est **bloquante** par défaut en production. Les scripts et styles en
+ * ligne de Nuxt y sont autorisés par empreinte, relevées automatiquement à
+ * chaque build et à chaque rendu (`utils/cspInline.ts`) : plus aucune
+ * empreinte à recopier à la main. `NUXT_SECURITY_CSP_MODE=report-only` reste
+ * disponible pour observer une politique sans l'appliquer (README, « Sécurité »).
  */
 
 /**
@@ -67,20 +69,39 @@ const CSP_DIRECTIVES = {
 export interface SecurityHeadersOptions {
   /** `true` en développement : HSTS, cadrage et CSP sont alors relâchés. */
   dev: boolean
-  /** `enforce` rend la CSP bloquante ; toute autre valeur reste en report-only. */
+  /** `report-only` se contente de signaler ; toute autre valeur bloque. */
   cspMode?: string
   /**
-   * Empreintes `sha256-…` des scripts en ligne des pages pré-rendues, séparées
-   * par une virgule. Indispensables avant de passer en `enforce`, sinon le
-   * script `window.__NUXT__.config` est bloqué et l'hydratation échoue.
+   * Empreintes `sha256-…` des scripts en ligne autorisés, séparées par une
+   * virgule. Celles des pages pré-rendues sont relevées au build ; sans elles,
+   * le script `window.__NUXT__.config` serait bloqué et l'hydratation échouerait.
    */
   cspScriptHashes?: string
+  /** Empreintes des blocs `<style>` en ligne (styles des composants, polices). */
+  cspStyleHashes?: string
   /**
    * Origine du serveur de mesure d'audience, quand il y en a un. Sans elle, la
    * CSP bloquerait le script et sa balise — un ajout de mesure d'audience se
    * traduirait par une page muette et un diagnostic long.
    */
   analyticsOrigin?: string
+}
+
+/**
+ * Options des en-têtes **figés au build** — pages pré-rendues servies par le
+ * CDN, qui ne traversent jamais Nitro (cf. `nuxt.config.ts`). Lues dans
+ * l'environnement de construction, avec les mêmes défauts que `runtimeConfig`.
+ */
+export function buildTimeSecurityOptions(
+  env: Record<string, string | undefined> = process.env,
+): SecurityHeadersOptions {
+  return {
+    dev: false,
+    cspMode: env.NUXT_SECURITY_CSP_MODE ?? 'enforce',
+    cspScriptHashes: env.NUXT_SECURITY_CSP_SCRIPT_HASHES ?? '',
+    cspStyleHashes: env.NUXT_SECURITY_CSP_STYLE_HASHES ?? '',
+    analyticsOrigin: env.NUXT_PUBLIC_ANALYTICS_HOST ?? '',
+  }
 }
 
 /** Garde l'origine d'une URL de configuration, sans son chemin. */
@@ -95,18 +116,37 @@ function toOrigin(value: string | undefined): string | null {
   }
 }
 
-/** Normalise une liste d'empreintes saisie en variable d'environnement. */
+/** Une empreinte CSP valide : algorithme, tiret, base64 — rien d'autre. */
+const CSP_HASH = /^sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}$/
+
+/**
+ * Normalise une liste d'empreintes saisie en variable d'environnement.
+ *
+ * Tout ce qui n'est pas une empreinte est écarté : une valeur comme
+ * `'unsafe-inline'` ou `https://autre-site` glissée dans la variable
+ * rouvrirait la politique entière sans que rien ne le montre — et un `;`
+ * y ajouterait des directives.
+ */
 function parseHashes(raw: string | undefined): string[] {
-  return (raw ?? '')
-    .split(',')
-    .map(hash => hash.trim().replace(/^'|'$/g, ''))
-    .filter(Boolean)
-    .map(hash => `'${hash}'`)
+  const hashes: string[] = []
+  for (const item of (raw ?? '').split(',')) {
+    const hash = item.trim().replace(/^'|'$/g, '')
+    if (!hash) continue
+    if (CSP_HASH.test(hash)) hashes.push(`'${hash}'`)
+    else console.warn(`[securite] empreinte CSP ignorée, format invalide : ${hash.slice(0, 80)}`)
+  }
+  return [...new Set(hashes)]
 }
 
-/** `true` quand la politique doit bloquer plutôt que se contenter de signaler. */
+/**
+ * `true` quand la politique doit bloquer plutôt que se contenter de signaler.
+ *
+ * Seule la valeur `report-only` désactive le blocage : une faute de frappe
+ * dans la variable (`enforced`, `Enforce`, vide) laisse la protection en
+ * place plutôt que de la retirer en silence.
+ */
 function isEnforced(options: SecurityHeadersOptions): boolean {
-  return !options.dev && options.cspMode === 'enforce'
+  return !options.dev && options.cspMode?.trim().toLowerCase() !== 'report-only'
 }
 
 /** Assemble la valeur d'un en-tête `Content-Security-Policy`. */
@@ -122,6 +162,8 @@ export function buildContentSecurityPolicy(options: SecurityHeadersOptions): str
       ...parseHashes(options.cspScriptHashes),
       ...(analytics ? [analytics] : []),
     ],
+    // Styles des composants et `@font-face` insérés en ligne par Nuxt.
+    'style-src': [...CSP_DIRECTIVES['style-src'], ...parseHashes(options.cspStyleHashes)],
     // Le script d'analyse poste ses événements sur sa propre origine.
     'connect-src': [...CSP_DIRECTIVES['connect-src'], ...(analytics ? [analytics] : [])],
   }
