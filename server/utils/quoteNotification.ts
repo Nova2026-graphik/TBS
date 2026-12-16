@@ -171,6 +171,35 @@ export function buildTeamEmail(notice: QuoteNotice, to: string): EmailMessage {
   }
 }
 
+/**
+ * Ce que l'accusé de réception récapitule : des valeurs que le serveur a
+ * vérifiées — listes fermées, date, nombre, chiffres —, **jamais un texte
+ * libre**.
+ *
+ * L'accusé part vers l'adresse saisie, que rien ne prouve être celle du
+ * demandeur. Il reprenait jusqu'ici le nom, le lieu et tout le message :
+ * n'importe qui pouvait donc faire écrire à n'importe qui, depuis le domaine
+ * vérifié de TBS, « Bonjour <ce que je veux>, votre besoin : <mon lien
+ * d'hameçonnage> ». Les plafonds de `quoteGuards.ts` en limitaient le nombre,
+ * pas la nature — et quelques signalements pour indésirable suffisent à faire
+ * suspendre le compte d'envoi, notifications de l'équipe comprises.
+ *
+ * Le demandeur sait ce qu'il a écrit ; l'équipe, elle, reçoit tout.
+ */
+function acknowledgementRows(notice: QuoteNotice): Row[] {
+  const rows: Row[] = [
+    ['Téléphone', notice.phone],
+    ['Branche', notice.branch],
+    ['Type de demande', notice.requestType],
+  ]
+
+  const eventDate = formatEventDate(notice.eventDate)
+  if (eventDate) rows.push(['Date de l\'événement', eventDate])
+  if (notice.guestCount !== null) rows.push(['Invités', String(notice.guestCount)])
+
+  return rows
+}
+
 /** Accusé de réception — envoyé seulement si le demandeur a laissé un e-mail. */
 export function buildAcknowledgementEmail(
   notice: QuoteNotice,
@@ -178,11 +207,11 @@ export function buildAcknowledgementEmail(
 ): EmailMessage | null {
   if (!notice.email) return null
 
-  const rows = noticeRows(notice).filter(([label]) => label !== 'Reçue le')
+  const rows = acknowledgementRows(notice)
   const phones = `${contact.phonePrimary} · ${contact.phoneSecondary}`
 
   const text = [
-    `Bonjour ${notice.name},`,
+    'Bonjour,',
     '',
     'Nous avons bien reçu votre demande de devis. Un conseiller TBS vous',
     'rappelle sous 24 h ouvrées avec une proposition chiffrée.',
@@ -190,11 +219,10 @@ export function buildAcknowledgementEmail(
     'Récapitulatif :',
     textBlock(rows),
     '',
-    'Besoin exprimé :',
-    notice.message,
-    '',
     `Une précision à apporter ? Répondez à cet e-mail ou appelez-nous : ${phones}`,
     `WhatsApp : https://wa.me/${contact.whatsapp}`,
+    '',
+    'Vous n\'êtes pas à l\'origine de cette demande ? Ignorez simplement ce message.',
     '',
     'TBS Distribution S.A.R.L — Agôè-Démakpoè, Lomé, Togo',
     contact.siteUrl,
@@ -202,16 +230,15 @@ export function buildAcknowledgementEmail(
 
   const html = htmlDocument(
     'Votre demande de devis',
-    `<p style="margin:0 0 16px">Bonjour ${escapeHtml(notice.name)},</p>
+    `<p style="margin:0 0 16px">Bonjour,</p>
      <p style="margin:0 0 24px">Nous avons bien reçu votre demande. Un conseiller TBS vous rappelle
      <strong>sous 24 h ouvrées</strong> avec une proposition chiffrée.</p>
      <p style="margin:0 0 6px;color:#4B6480;font-size:13px;letter-spacing:0.12em;text-transform:uppercase">Récapitulatif</p>
      <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:15px">${htmlRows(rows)}</table>
-     <p style="margin:24px 0 6px;color:#4B6480;font-size:13px;letter-spacing:0.12em;text-transform:uppercase">Besoin exprimé</p>
-     <p style="margin:0;white-space:pre-wrap">${escapeHtml(notice.message)}</p>
      <p style="margin:28px 0 0">Une précision à apporter ? Répondez à cet e-mail, appelez le
      ${escapeHtml(phones)} ou écrivez-nous sur
      <a href="https://wa.me/${escapeHtml(contact.whatsapp)}" style="color:${BRAND}">WhatsApp</a>.</p>
+     <p style="margin:16px 0 0;color:#4B6480;font-size:13px">Vous n'êtes pas à l'origine de cette demande ? Ignorez simplement ce message.</p>
      <p style="margin:24px 0 0;color:#4B6480;font-size:13px">
        TBS Distribution S.A.R.L — Agôè-Démakpoè, Lomé, Togo<br>
        <a href="${escapeHtml(contact.siteUrl)}" style="color:#4B6480">${escapeHtml(contact.siteUrl)}</a>

@@ -11,7 +11,7 @@ function demande(overrides: Record<string, unknown> = {}) {
   return {
     name: 'Akouvi Adjovi',
     phone: '+228 90 10 85 10',
-    branch: 'TBS Events — location de matériel de réception',
+    branch: 'TBS Événementiel — location de matériel de réception',
     requestType: 'Mariage',
     message: 'Dressage de 200 couverts, nappage et sonorisation.',
     ...overrides,
@@ -107,5 +107,30 @@ describe('détection des envois automatisés', () => {
   it('accepte un envoi sans mesure de durée', () => {
     // Le client peut ne rien envoyer : l'absence de mesure ne condamne pas.
     expect(looksAutomated({ company: undefined, elapsedMs: undefined })).toBe(false)
+  })
+})
+
+describe('demande de devis : champs fermés et texte libre (audit du 16 décembre 2026)', () => {
+  it('n’accepte que les branches et types proposés par le formulaire', () => {
+    expect(quoteSchema.safeParse(demande({ branch: 'Gagnez un iPhone : https://evil.example' })).success).toBe(false)
+    expect(quoteSchema.safeParse(demande({ requestType: 'Autre chose' })).success).toBe(false)
+    const parsed = quoteSchema.safeParse(demande({ branch: 'nimporte' }))
+    if (!parsed.success) expect(formatIssues(parsed.error).branch).toBe('Branche inconnue')
+  })
+
+  it('refuse un lien dans le nom — il serait recopié dans le courriel de l’équipe', () => {
+    for (const name of ['Visitez https://evil.example', 'www.evil.example', 'evil.example/promo']) {
+      expect(quoteSchema.safeParse(demande({ name })).success).toBe(false)
+    }
+  })
+
+  it('refuse les sauts de ligne et caractères de contrôle dans les champs d’une ligne', () => {
+    expect(quoteSchema.safeParse(demande({ name: 'Akouvi\r\nBcc: tous@exemple.tg' })).success).toBe(false)
+    expect(quoteSchema.safeParse(demande({ location: 'Lomé\u0000' })).success).toBe(false)
+  })
+
+  it('garde les sauts de ligne dans le message, pas les autres contrôles', () => {
+    expect(quoteSchema.safeParse(demande({ message: 'Ligne une,\nligne deux, et plus encore.' })).success).toBe(true)
+    expect(quoteSchema.safeParse(demande({ message: 'Message assez long\u0007 avec une cloche.' })).success).toBe(false)
   })
 })

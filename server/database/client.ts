@@ -7,7 +7,7 @@
  */
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
-import { preparerUrlConnexion } from './connectionString'
+import { modeTls, preparerUrlConnexion } from './connectionString'
 import * as schema from './schema'
 
 export type Database = ReturnType<typeof drizzle<typeof schema>>
@@ -43,9 +43,10 @@ export function useDb(): Database | null {
       max: Number(process.env.DATABASE_POOL_MAX ?? 5),
       idle_timeout: 20,
       connect_timeout: 10,
-      // Supabase / Neon exigent TLS ; `prepare: false` est requis derrière
-      // le pooler transactionnel de Supabase (PgBouncer).
-      ssl: connectionString.includes('localhost') ? false : 'require',
+      // Supabase / Neon exigent TLS, vérifié sur demande — cf. `modeTls` ;
+      // `prepare: false` est requis derrière le pooler transactionnel de
+      // Supabase (PgBouncer).
+      ssl: modeTls(connectionString),
       prepare: false,
       onnotice: () => {},
     })

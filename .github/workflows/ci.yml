@@ -32,6 +32,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Aucun travail ne pousse : le jeton n'a pas à rester dans .git/config,
+          # à portée de tout script d'installation (`npm ci`) qui le lirait.
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -80,6 +84,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Aucun travail ne pousse : le jeton n'a pas à rester dans .git/config,
+          # à portée de tout script d'installation (`npm ci`) qui le lirait.
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -116,6 +124,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Aucun travail ne pousse : le jeton n'a pas à rester dans .git/config,
+          # à portée de tout script d'installation (`npm ci`) qui le lirait.
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -132,7 +144,9 @@ jobs:
           path: .output
 
       - name: Lighthouse
-        run: npx --yes @lhci/cli@0.15.x autorun
+        # Version exacte : `npx --yes` télécharge et exécute sans lockfile, une
+        # plage (`0.15.x`) accepterait n'importe quelle publication future.
+        run: npx --yes @lhci/cli@0.15.1 autorun
 
       - name: Conserver les relevés
         if: always()

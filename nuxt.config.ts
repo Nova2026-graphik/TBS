@@ -8,6 +8,7 @@ import tailwindcss from '@tailwindcss/vite'
 import {
   buildContentSecurityPolicy,
   buildSecurityHeaders,
+  buildTimeSecurityOptions,
   contentSecurityPolicyHeaderName,
 } from './server/utils/securityHeaders'
 import { ROUTES_ANCIENNES_ADRESSES } from './server/utils/routesVercel'
@@ -37,27 +38,20 @@ function buildEnTetesStatiques(): Record<string, string> {
   // l'iframe des DevTools : on ne pose rien hors production.
   if (process.env.NODE_ENV !== 'production') return {}
 
-  const options = {
-    dev: false,
-    cspMode: process.env.NUXT_SECURITY_CSP_MODE ?? 'report-only',
-    cspScriptHashes: process.env.NUXT_SECURITY_CSP_SCRIPT_HASHES ?? '',
-    analyticsOrigin: process.env.NUXT_PUBLIC_ANALYTICS_HOST ?? '',
-  }
-
-  return buildSecurityHeaders(options)
+  return buildSecurityHeaders(buildTimeSecurityOptions())
 }
 
-/** La CSP seule, à réserver aux documents — cf. `shouldSendContentSecurityPolicy`. */
+/**
+ * La CSP seule, à réserver aux documents — cf. `shouldSendContentSecurityPolicy`.
+ *
+ * Valeur provisoire : les empreintes des scripts et styles en ligne n'existent
+ * qu'une fois les pages rendues. `modules/csp-empreintes.ts` les relève pendant
+ * le pré-rendu et réécrit cet en-tête avant que la sortie ne soit figée.
+ */
 function buildCspStatique(): Record<string, string> {
   if (process.env.NODE_ENV !== 'production') return {}
 
-  const options = {
-    dev: false,
-    cspMode: process.env.NUXT_SECURITY_CSP_MODE ?? 'report-only',
-    cspScriptHashes: process.env.NUXT_SECURITY_CSP_SCRIPT_HASHES ?? '',
-    analyticsOrigin: process.env.NUXT_PUBLIC_ANALYTICS_HOST ?? '',
-  }
-
+  const options = buildTimeSecurityOptions()
   const nom = contentSecurityPolicyHeaderName(options)
   return nom ? { [nom]: buildContentSecurityPolicy(options) } : {}
 }
@@ -191,14 +185,17 @@ export default defineNuxtConfig({
     },
     /**
      * En-têtes de sécurité — cf. `server/utils/securityHeaders.ts`.
-     * `cspMode` : `report-only` (défaut) ou `enforce`.
-     * `cspScriptHashes` : empreintes des scripts en ligne des pages
-     * pré-rendues, à relever avec `npm run security:csp-hashes` avant de
-     * passer en `enforce`.
+     * `cspMode` : `enforce` (défaut, la CSP bloque) ou `report-only`.
+     * `cspScriptHashes` / `cspStyleHashes` : empreintes **supplémentaires**,
+     * rarement utiles — celles des pages sont relevées seules à chaque build
+     * (`modules/csp-empreintes.ts`), et inscrites dans `cspBuild*`.
      */
     security: {
-      cspMode: 'report-only',
+      cspMode: 'enforce',
       cspScriptHashes: '',
+      cspStyleHashes: '',
+      cspBuildScriptHashes: '',
+      cspBuildStyleHashes: '',
       /**
        * Ce qui se trouve devant l'application, et donc quel en-tête peut être
        * cru pour identifier le client — cf. `server/utils/clientIp.ts`.

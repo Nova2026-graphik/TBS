@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import { describe, expect, it } from 'vitest'
-import { getClientIp, parseTrustedProxy } from '../../server/utils/clientIp'
+import { getClientIp, parseTrustedProxy, rateLimitSubject } from '../../server/utils/clientIp'
 
 /**
  * `getClientIp` lit ses en-têtes par `getRequestHeader` et l'adresse de la
@@ -85,5 +85,29 @@ describe('adresse du client', () => {
     globals.getRequestHeader = () => undefined
     globals.getRequestIP = () => undefined
     expect(getClientIp({} as H3Event, { trustedProxy: 'direct' })).toBeNull()
+  })
+})
+
+describe('sujet de la limitation de débit (audit du 16 décembre 2026)', () => {
+  it('compte une adresse IPv4 telle quelle', () => {
+    expect(rateLimitSubject('203.0.113.7')).toBe('203.0.113.7')
+  })
+
+  it('compte le préfixe /64 d’une adresse IPv6 — un abonné en possède 2⁶⁴', () => {
+    const a = rateLimitSubject('2001:db8:1:2:aaaa:bbbb:cccc:dddd')
+    const b = rateLimitSubject('2001:0db8:0001:0002:0:0:0:1')
+    expect(a).toBe('2001:db8:1:2::/64')
+    expect(b).toBe(a)
+    expect(rateLimitSubject('2001:db8:1:3::1')).not.toBe(a)
+  })
+
+  it('accepte les formes abrégées, la zone et l’IPv4 embarquée', () => {
+    expect(rateLimitSubject('::1')).toBe('0:0:0:0::/64')
+    expect(rateLimitSubject('fe80::1%eth0')).toBe('fe80:0:0:0::/64')
+    expect(rateLimitSubject('2001:db8::203.0.113.7')).toBe('2001:db8:0:0::/64')
+  })
+
+  it('rend telle quelle une valeur qui n’est pas une adresse', () => {
+    expect(rateLimitSubject('n:i:m:p:o:r:t:e')).toBe('n:i:m:p:o:r:t:e')
   })
 })

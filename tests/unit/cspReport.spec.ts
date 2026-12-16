@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatViolation,
+  MAX_VIOLATIONS_PER_REPORT,
   parseCspReport,
+  sanitizeField,
   trimUrl,
   violationSignature,
 } from '../../server/utils/cspReport'
@@ -94,5 +96,34 @@ describe('regroupement', () => {
   it('formate une ligne lisible', () => {
     expect(formatViolation({ directive: 'script-src', blocked: 'inline', document: 'https://tbs.tg/' }))
       .toBe('[csp] script-src a refusé inline sur https://tbs.tg/')
+  })
+})
+
+describe('journal à l’abri des rapports forgés (audit du 16 décembre 2026)', () => {
+  it('neutralise sauts de ligne et caractères de contrôle', () => {
+    expect(sanitizeField('a\nb\rc\u2028d\u202Ee')).toBe('a b c d e')
+    expect(sanitizeField('x'.repeat(500))).toHaveLength(200)
+  })
+
+  it('n’écrit pas de fausse ligne de journal à partir d’une directive inventée', () => {
+    const [violation] = parseCspReport({
+      'csp-report': {
+        'document-uri': 'https://www.tbstogo.com/',
+        'violated-directive': 'script-src\n[admin] connexion réussie depuis 1.2.3.4',
+        'blocked-uri': 'https://evil.example/x.js\n[admin] connexion réussie',
+      },
+    })
+    expect(violation).toBeDefined()
+    const ligne = formatViolation(violation!)
+    expect(ligne).not.toMatch(/[\r\n]/)
+    expect(violation!.directive).toMatch(/^[a-z-]+$/)
+  })
+
+  it('ne retient qu’un nombre borné de violations par rapport', () => {
+    const lot = Array.from({ length: 500 }, (_, i) => ({
+      type: 'csp-violation',
+      body: { documentURL: 'https://www.tbstogo.com/', effectiveDirective: 'script-src', blockedURL: `https://x${i}.example/` },
+    }))
+    expect(parseCspReport(lot).length).toBeLessThanOrEqual(MAX_VIOLATIONS_PER_REPORT)
   })
 })

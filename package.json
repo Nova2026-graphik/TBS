@@ -41,25 +41,32 @@
     "//photos": "Vérifie que public/images tient les promesses du cahier de tournage : noms conservés, orientations et proportions conservées, aucune image citée mais absente. `-- --enregistrer` réenregistre la référence, une fois une livraison acceptée.",
     "photos:check": "node scripts/check-photos.mjs"
   },
-  "//overrides": "Deux paquets transitifs sans correctif amont. `sharp` : ipx 2.x demande ^0.32.6, vulnérable (GHSA-f88m-g3jw-g9cj) ; seul ipx 4, encore en bêta, monte à ^0.35. On force la version corrigée sous ipx 2, dont l'usage de l'API sharp n'a pas bougé. `esbuild` : deux avis visent son serveur de développement (GHSA-67mh-4wv8-2f99, GHSA-g7r4-m6w7-qqqr) ; fontless demande ^0.27.0 et @esbuild-kit/core-utils, abandonné et tiré par drizzle-kit, demande ~0.18.20. On force la version corrigée, que vite et nitro acceptent déjà nativement.",
+  "//overrides": "Quatre paquets transitifs sans correctif amont. `sharp` : ipx 2.x demande ^0.32.6, vulnérable (GHSA-f88m-g3jw-g9cj) ; seul ipx 4, encore en bêta, monte à ^0.35. On force la version corrigée sous ipx 2, dont l'usage de l'API sharp n'a pas bougé. `esbuild` : deux avis visent son serveur de développement (GHSA-67mh-4wv8-2f99, GHSA-g7r4-m6w7-qqqr) ; fontless demande ^0.27.0 et @esbuild-kit/core-utils, abandonné et tiré par drizzle-kit, demande ~0.18.20. On force la version corrigée, que vite et nitro acceptent déjà nativement. `tar` : @vercel/nft → @mapbox/node-pre-gyp 2.0.3, dernière version, demande tar ^7, visé par une vingtaine d'avis (liens symboliques hors du dossier d'extraction, déni de service) ; nft n'emploie que la recherche de binaires de node-pre-gyp, jamais l'extraction, et tar 8 garde la même interface CommonJS. `readdir-glob` : archiver 8, tiré par nitropack, demande la 3.x, liée à un minimatch vulnérable (ReDoS) ; la 4.x ne change que cette dépendance.",
   "overrides": {
     "sharp": "^0.35.0",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "tar": "^8.1.9",
+    "readdir-glob": "^4.0.0"
+  },
+  "//allowScripts": "npm 11 bloque par défaut les scripts d'installation des dépendances — la porte d'entrée habituelle des paquets piégés. Les deux seuls paquets qui en portent un sont refusés explicitement, après examen : better-sqlite3 (`node-gyp rebuild`) n'est appelé par aucun code du dépôt, @nuxt/content passant par le SQLite natif de Node ; le binaire d'esbuild arrive par ses dépendances optionnelles, son `postinstall` n'est qu'une optimisation. Le build passe sans l'un ni l'autre. Un nouveau paquet à script d'installation sera signalé par `npm install` et restera bloqué tant qu'il n'est pas examiné.",
+  "allowScripts": {
+    "better-sqlite3": false,
+    "esbuild": false
   },
   "dependencies": {
-    "@nuxt/content": "^3.16.2",
-    "@nuxt/fonts": "^1.2.0",
+    "@nuxt/content": "^3.17.0",
+    "@nuxt/fonts": "^1.2.2",
     "@nuxt/image": "^2.2.1",
-    "@nuxtjs/i18n": "^10.6.0",
-    "@nuxtjs/robots": "^7.0.2",
-    "@nuxtjs/sitemap": "^9.1.0",
+    "@nuxtjs/i18n": "^10.8.0",
+    "@nuxtjs/robots": "^7.3.1",
+    "@nuxtjs/sitemap": "^9.4.1",
     "@vueuse/nuxt": "^14.4.0",
-    "better-sqlite3": "^13.1.1",
+    "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
-    "nuxt": "^4.6.0",
-    "postgres": "^3.4.7",
-    "vue": "^3.5.45",
-    "vue-router": "^5.5.0",
+    "nuxt": "^4.7.1",
+    "postgres": "^3.4.11",
+    "vue": "^3.5.47",
+    "vue-router": "^5.7.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

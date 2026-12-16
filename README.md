@@ -427,6 +427,7 @@ server/
   api/__sitemap__/urls.get.ts  Les articles, pour qu'un ajout entre au sitemap sans build
   routes/conseils/rss.xml.get.ts   Flux RSS de la rubrique
   middleware/admin-gate.ts Barrière d'accès à /admin
+  middleware/api-guard.ts  /api : écritures d'un autre site refusées, JSON exigé, corps plafonné
   plugins/error-reporting.ts   Alerte sur erreur serveur, sans donnée personnelle
   plugins/security-headers.ts  Pose les en-têtes sur chaque réponse
   tasks/quotes/anonymise.ts    Anonymisation planifiée des demandes échues
@@ -441,11 +442,14 @@ server/
   utils/rateLimit.ts       Fenêtre glissante en base, repli mémoire
   utils/clientIp.ts        Adresse cliente — en-têtes de plate-forme vérifiés
   utils/adminSession.ts, requireAdmin.ts   Session signée de l'espace de suivi
+  utils/adminRevocation.ts Jetons révoqués à la déconnexion
+  utils/cspInline.ts       Empreintes CSP des scripts et styles en ligne
   utils/repository.ts      Accès base avec repli statique
   utils/securityHeaders.ts Politique CSP et en-têtes — source unique de vérité
+modules/csp-empreintes.ts  Relève les empreintes CSP à chaque build
 scripts/
   ci.mjs                   Rejoue localement le travail `qualite` de la CI
-  csp-hashes.mjs           Relève les empreintes CSP des scripts en ligne
+  csp-hashes.mjs           Affiche les empreintes CSP d'un build (diagnostic)
   generate-icons.mjs       Produit le jeu d'icônes depuis le logo
   trace-logo.mjs           Vectorise le logo (favicon.svg, mask-icon.svg)
   install-hooks.mjs        Installe le crochet de pré-envoi
@@ -1293,12 +1297,20 @@ curl -H "authorization: Bearer $CRON_SECRET" https://www.tbstogo.com/api/tasks/a
 
 #### 4. L'espace de suivi
 
-`NUXT_ADMIN_PASSWORD`, douze caractères au moins. Sans lui, `/admin` et
-`/api/admin/*` répondent 404 : un déploiement qui oublie la variable n'ouvre
-pas un accès libre aux demandes. Avec lui, l'espace liste les demandes, ouvre
+`NUXT_ADMIN_PASSWORD`, douze caractères au moins, sans mot évident en tête.
+Sans lui — **ou s'il est trop faible** —, `/admin` et `/api/admin/*`
+répondent 404 : un déploiement qui oublie la variable, ou y met `tbs2026`,
+n'ouvre pas un accès libre aux demandes. Avec lui, l'espace liste les demandes, ouvre
 leur détail et en change le statut ; il ne renvoie jamais l'empreinte d'IP.
 
-Dix échecs par heure et par adresse, puis 429 — **y compris pour le bon mot
+La session vit dans un cookie `__Host-tbs_admin` (HTTPS seulement,
+`HttpOnly`, `SameSite=Strict`), signé avec une clé dérivée du mot de passe
+par scrypt. **Se déconnecter révoque le jeton côté serveur** (table
+`admin_revoked_sessions`, migration 0008) : un cookie copié avant la
+déconnexion ne rouvre plus rien. Les réponses de `/api/admin/*` portent
+`Cache-Control: no-store` — rien de personnel ne reste dans un cache.
+
+Dix échecs par heure et par adresse (par **préfixe /64** en IPv6), puis 429 — **y compris pour le bon mot
 de passe** : un verrou qui céderait au bon mot de passe dirait à l'attaquant
 qu'il l'a trouvé. Les échecs sont comptés en base, donc partagés entre toutes
 les fonctions, et purgés avec le cron d'anonymisation.
@@ -1377,34 +1389,46 @@ réponse qui n'en est pas un.
 En développement, HSTS, le cadrage et la CSP sont omis : ils casseraient
 l'iframe des Nuxt DevTools et le rechargement à chaud de Vite.
 
-### Content-Security-Policy : report-only puis bloquante
+### Content-Security-Policy : bloquante, empreintes relevées à chaque build
 
 Tout est auto-hébergé (polices `/_nuxt/fonts`, images `/_ipx`, scripts `/_nuxt`), la
 politique tient donc en `'self'` — seule exception, `frame-src` pour la carte
 OpenStreetMap de la page contact.
 
-Reste le cas des scripts en ligne : les deux que Nuxt sérialise dans chaque
-page pré-rendue (carte d'imports et `window.__NUXT__.config`). Un troisième
-posait le thème de couleurs avant le premier rendu ; il est parti avec la
-seconde charte (voir « La charte de couleurs »). Une CSP bloquante sans leur
-empreinte coupe l'hydratation, ou fait clignoter la
-page : le HTML s'affiche, plus rien ne réagit. D'où le défaut prudent — `Content-Security-Policy-Report-Only` — et la bascule en deux
-temps :
+Reste ce que Nuxt écrit **en ligne** dans chaque page : la carte d'imports,
+`window.__NUXT__.config` et les styles des composants (`<style>`). Une CSP
+bloquante doit les nommer par empreinte, sinon l'hydratation est coupée.
+Or `window.__NUXT__.config` porte l'identifiant de build : son empreinte
+change à **chaque** compilation. L'ancienne méthode — relever les empreintes
+sur un build local, les recopier dans `NUXT_SECURITY_CSP_SCRIPT_HASHES` — ne
+pouvait donc jamais correspondre au build de Vercel, et la CSP est restée en
+`Report-Only`, c'est-à-dire sans effet contre une injection de script.
 
-```bash
-npm run build
-npm run security:csp-hashes    # relève les empreintes des scripts en ligne
+Depuis l'audit du 16 décembre 2026, **plus rien à recopier** :
+`modules/csp-empreintes.ts` lit chaque page pendant le pré-rendu, rend une
+fois à blanc les pages servies à la demande (`/admin`, page d'erreur), puis
+écrit les empreintes dans l'en-tête figé des `routeRules` (donc dans
+`.vercel/output/config.json`) et dans `runtimeConfig`, que lit le plugin. Le
+journal du build le résume :
+
+```
+✔ 222 page(s) relevée(s) : 2 script(s) et 3 style(s) en ligne autorisés par empreinte
 ```
 
-Reporter la ligne obtenue dans l'environnement de production, puis activer :
+La CSP est donc **bloquante par défaut**. Vérifié dans Chromium sur les 72
+pages (pré-rendues, `/admin`, 404) : aucune violation, hydratation intacte,
+et un `<script>` injecté dans la page est bien refusé.
 
-```
-NUXT_SECURITY_CSP_SCRIPT_HASHES=sha256-…,sha256-…
-NUXT_SECURITY_CSP_MODE=enforce
-```
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `NUXT_SECURITY_CSP_MODE` | `enforce` | `report-only` pour seulement observer. Toute autre valeur bloque : une faute de frappe ne retire pas la protection |
+| `NUXT_SECURITY_CSP_SCRIPT_HASHES` / `…_STYLE_HASHES` | vide | Empreintes **supplémentaires**, rarement utiles. Tout ce qui n'a pas la forme `sha256-…` est écarté |
 
-Les empreintes changent à chaque build qui touche la configuration publique :
-`npm run security:csp-hashes` fait partie du déploiement.
+À l'exécution, le plugin ne fabrique **pas** d'empreinte à la volée : ce
+serait approuver aussi un script injecté. Un bloc en ligne inconnu du build
+est seulement signalé dans le journal (`[csp] bloc en ligne absent des
+empreintes du build…`). `npm run security:csp-hashes` reste disponible pour
+inspecter un build.
 
 #### Où arrivent les violations
 
@@ -1414,7 +1438,7 @@ La politique désigne un point de collecte :
 report-uri /api/csp-report
 ```
 
-Sans lui, `Report-Only` était décoratif : le navigateur signalait dans la
+Sans lui, une violation ne se voyait nulle part : le navigateur signalait dans la
 console du visiteur, et personne ne lisait cette console. `/api/csp-report`
 accepte les deux formats — l'ancien `report-uri` et la *Reporting API* — et
 journalise une ligne par violation :

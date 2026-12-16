@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { BranchSlug } from '#shared/types'
+import { QUOTE_BRANCH_OPTIONS, QUOTE_REQUEST_TYPES } from '#shared/utils/quoteOptions'
 
 /**
  * Formulaire de demande de devis.
@@ -14,13 +15,8 @@ import type { BranchSlug } from '#shared/types'
  *  - les champs « invités » et « date » ne concernent pas les branches hors
  *    Events : ils se replient quand la demande n'est pas événementielle.
  */
-const BRANCH_OPTIONS = [
-  'TBS Équipements — fourniture de matériels & équipements',
-  'TBS Événementiel — location de matériel de réception',
-  'TBS Études & Conseils — études & prestations intellectuelles',
-  'TBS Agro Business — agriculture & agro-industrie',
-  'Plusieurs branches',
-]
+/** Valeurs partagées avec le serveur, qui les exige — cf. `shared/utils/quoteOptions.ts`. */
+const BRANCH_OPTIONS = QUOTE_BRANCH_OPTIONS
 
 /** Rang de chaque branche dans la liste ci-dessus. */
 const BRANCH_INDEX: Record<BranchSlug, number> = {
@@ -30,14 +26,7 @@ const BRANCH_INDEX: Record<BranchSlug, number> = {
   agro: 3,
 }
 
-const REQUEST_TYPES = [
-  'Mariage',
-  'Cérémonie / baptême',
-  'Réception privée',
-  'Événement d\'entreprise',
-  'Fourniture / marché public',
-  'Autre',
-]
+const REQUEST_TYPES = QUOTE_REQUEST_TYPES
 
 /** Le seul type qui recouvre Équipements ; Études et Agro passent par « Autre ». */
 const TYPE_FOURNITURE = REQUEST_TYPES[4]!
@@ -148,8 +137,8 @@ const form = reactive({
   email: '',
   /** Visible et facultatif — distinct du champ piège `company`, qui reste masqué. */
   organisation: '',
-  branch: BRANCH_OPTIONS[1]!,
-  requestType: REQUEST_TYPES[0]!,
+  branch: BRANCH_OPTIONS[1]! as string,
+  requestType: REQUEST_TYPES[0]! as string,
   eventDate: '',
   guestCount: '',
   location: '',

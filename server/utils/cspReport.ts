@@ -18,6 +18,38 @@
  * le rend vérifiable sans démarrer de serveur.
  */
 
+/**
+ * Violations retenues au plus par rapport. Un navigateur en envoie une ou
+ * quelques-unes par lot ; cent violations inventées dans un seul corps ne
+ * sont pas un rapport, c'est une inondation.
+ */
+export const MAX_VIOLATIONS_PER_REPORT = 20
+
+/** Longueur maximale d'un champ retenu. */
+const MAX_FIELD_LENGTH = 200
+
+/**
+ * Caractères de contrôle, sauts de ligne Unicode et marques bidirectionnelles.
+ *
+ * Tout ce qui sort de ce module finit dans le journal du serveur. Un saut de
+ * ligne laissé tel quel permettait d'y écrire une ligne entière à sa guise —
+ * vérifié le 16 décembre 2026 : une directive `script-src\n[admin] connexion
+ * réussie depuis 1.2.3.4` produisait exactement cette fausse ligne, impossible
+ * à distinguer d'une vraie. Un journal où l'on peut écrire ne prouve plus rien.
+ */
+// eslint-disable-next-line no-control-regex -- les caractères de contrôle sont précisément ce qu'on cherche
+const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g
+
+/** Neutralise les caractères de contrôle et borne la longueur. */
+export function sanitizeField(value: string): string {
+  return value.replace(CONTROL_CHARACTERS, ' ').slice(0, MAX_FIELD_LENGTH)
+}
+
+/** Une directive CSP s'écrit en minuscules et tirets ; tout le reste est inventé. */
+function directiveOf(value: unknown): string {
+  return typeof value === 'string' && /^[a-z-]{1,40}$/.test(value) ? value : 'inconnue'
+}
+
 /** Ce qu'on retient d'une violation — le reste du rapport est ignoré. */
 export interface CspViolation {
   /** Directive effectivement enfreinte, p. ex. `script-src`. */
@@ -39,14 +71,14 @@ export function trimUrl(value: unknown): string {
   if (typeof value !== 'string' || !value) return 'inconnu'
 
   // Les mots-clés (`inline`, `eval`, `data`) ne sont pas des URL.
-  if (!value.includes('://')) return value.split('?')[0] ?? value
+  if (!value.includes('://')) return sanitizeField(value.split('?')[0] ?? value)
 
   try {
     const url = new URL(value)
-    return `${url.origin}${url.pathname}`
+    return sanitizeField(`${url.origin}${url.pathname}`)
   }
   catch {
-    return value.split('?')[0] ?? value
+    return sanitizeField(value.split('?')[0] ?? value)
   }
 }
 
@@ -57,10 +89,13 @@ function fromReportUri(payload: unknown): CspViolation | null {
   if (!report || typeof report !== 'object') return null
 
   const champs = report as Record<string, unknown>
-  const directive = champs['effective-directive'] ?? champs['violated-directive']
+  // `violated-directive` porte parfois la directive suivie de sa valeur
+  // (« script-src 'self' ») : seul le premier mot est une directive.
+  const brute = champs['effective-directive'] ?? champs['violated-directive']
+  const directive = typeof brute === 'string' ? brute.split(' ')[0] : brute
 
   return {
-    directive: typeof directive === 'string' ? directive : 'inconnue',
+    directive: directiveOf(directive),
     blocked: trimUrl(champs['blocked-uri']),
     document: trimUrl(champs['document-uri']),
   }
@@ -70,14 +105,14 @@ function fromReportUri(payload: unknown): CspViolation | null {
 function fromReportingApi(payload: unknown): CspViolation[] {
   if (!Array.isArray(payload)) return []
 
-  return payload.flatMap((entree) => {
+  return payload.slice(0, MAX_VIOLATIONS_PER_REPORT).flatMap((entree) => {
     if (!entree || typeof entree !== 'object') return []
     const { type, body } = entree as Record<string, unknown>
     if (type !== 'csp-violation' || !body || typeof body !== 'object') return []
 
     const champs = body as Record<string, unknown>
     return [{
-      directive: typeof champs.effectiveDirective === 'string' ? champs.effectiveDirective : 'inconnue',
+      directive: directiveOf(champs.effectiveDirective),
       blocked: trimUrl(champs.blockedURL),
       document: trimUrl(champs.documentURL),
     }]

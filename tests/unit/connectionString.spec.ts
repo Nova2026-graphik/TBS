@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { preparerUrlConnexion } from '../../server/database/connectionString'
+import { modeTls, preparerUrlConnexion } from '../../server/database/connectionString'
 
 /**
  * La chaîne que Neon propose par défaut porte `channel_binding=require`.
@@ -42,5 +42,28 @@ describe('preparerUrlConnexion', () => {
 
   it('laisse passer ce qui n’est pas une URL', () => {
     expect(preparerUrlConnexion('host=localhost dbname=tbs')).toBe('host=localhost dbname=tbs')
+  })
+})
+
+describe('mode TLS (audit du 16 décembre 2026)', () => {
+  const NEON = 'postgresql://u:p@ep-x.eu-central-1.aws.neon.tech/neondb'
+
+  it('vérifie le certificat quand l’URL le demande — jusqu’ici ignoré', () => {
+    expect(modeTls(`${NEON}?sslmode=verify-full`, {})).toBe('verify-full')
+    expect(modeTls(`${NEON}?sslmode=verify-ca`, {})).toBe('verify-full')
+  })
+
+  it('vérifie le certificat quand l’environnement le demande', () => {
+    expect(modeTls(`${NEON}?sslmode=require`, { DATABASE_SSL: 'verify-full' })).toBe('verify-full')
+  })
+
+  it('chiffre sans vérifier par défaut, et ne descend jamais sous le chiffrement', () => {
+    expect(modeTls(NEON, {})).toBe('require')
+    expect(modeTls(`${NEON}?sslmode=disable`, {})).toBe('require')
+  })
+
+  it('se passe de TLS en local', () => {
+    expect(modeTls('postgresql://postgres:postgres@localhost:5432/tbs', {})).toBe(false)
+    expect(modeTls('postgresql://postgres:postgres@127.0.0.1/tbs', {})).toBe(false)
   })
 })

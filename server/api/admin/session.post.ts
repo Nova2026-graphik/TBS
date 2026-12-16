@@ -15,13 +15,12 @@ import { z } from 'zod'
 import {
   createSessionToken,
   isPasswordValid,
-  SESSION_COOKIE,
   SESSION_TTL_MS,
 } from '../../utils/adminSession'
 import { useDb } from '../../database/client'
-import { getClientIp, parseTrustedProxy } from '../../utils/clientIp'
+import { getClientIp, parseTrustedProxy, rateLimitSubject } from '../../utils/clientIp'
 import { isAdminRateLimited, recordAdminFailure } from '../../utils/rateLimit'
-import { requireAdminEnabled } from '../../utils/requireAdmin'
+import { adminCookieName, requireAdminEnabled } from '../../utils/requireAdmin'
 
 /** Dix essais par heure et par adresse : large pour un humain, court pour un robot. */
 const MAX_ATTEMPTS_PER_HOUR = 10
@@ -36,7 +35,8 @@ export default defineEventHandler(async (event) => {
     trustedProxy: parseTrustedProxy(config.security.trustedProxy),
     hops: Number(config.security.trustedProxyHops || 1),
   }) ?? 'inconnue'
-  const key = `admin:${createHash('sha256').update(ip).digest('hex').slice(0, 32)}`
+  // IPv6 : le préfixe /64 — un attaquant en possède des milliards d'adresses.
+  const key = `admin:${createHash('sha256').update(rateLimitSubject(ip)).digest('hex').slice(0, 32)}`
 
   const db = useDb()
 
@@ -54,7 +54,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const expiresAt = Date.now() + SESSION_TTL_MS
-  setCookie(event, SESSION_COOKIE, createSessionToken(password, expiresAt), {
+  setCookie(event, adminCookieName(), createSessionToken(password, expiresAt), {
     httpOnly: true,
     sameSite: 'strict',
     secure: !import.meta.dev,

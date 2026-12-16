@@ -6,7 +6,7 @@ import * as schema from '../../../database/schema'
 import { requireAdmin } from '../../../utils/requireAdmin'
 
 export default defineEventHandler(async (event) => {
-  requireAdmin(event)
+  await requireAdmin(event)
 
   const id = z.string().uuid().safeParse(getRouterParam(event, 'id'))
   if (!id.success) throw createError({ statusCode: 404, message: 'Demande introuvable' })

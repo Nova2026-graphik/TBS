@@ -16,6 +16,7 @@ import {
   formatLogLine,
   isReportable,
   shouldAlert,
+  takeAlertEmail,
 } from '../utils/errorReporter'
 
 export default defineNitroPlugin((nitroApp) => {
@@ -35,6 +36,12 @@ export default defineNitroPlugin((nitroApp) => {
 
     if (!shouldAlert(report.signature)) return
     if (!config.notifyEmail || !isMailTransportReady(config.mail)) return
+
+    // Plafond horaire, toutes signatures confondues — cf. `takeAlertEmail`.
+    if (!takeAlertEmail()) {
+      console.warn('[erreur] plafond horaire des alertes atteint : courriel non envoyé')
+      return
+    }
 
     // Volontairement non attendu : la réponse d'erreur part immédiatement,
     // l'alerte suit. Toute défaillance d'envoi est avalée ici même.
