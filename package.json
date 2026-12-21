@@ -80,7 +80,7 @@
     "potrace": "^2.1.8",
     "tailwindcss": "^4.1.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.0",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.0",
     "vue-tsc": "^3.3.14"
   }
