@@ -60,7 +60,7 @@
     "@nuxtjs/i18n": "^10.8.0",
     "@nuxtjs/robots": "^7.3.1",
     "@nuxtjs/sitemap": "^9.4.1",
-    "@vueuse/nuxt": "^14.4.0",
+    "@vueuse/nuxt": "^15.1.0",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
     "nuxt": "^4.7.1",
