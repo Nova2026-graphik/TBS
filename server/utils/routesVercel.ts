@@ -38,7 +38,7 @@ export interface RouteVercel {
 const FONCTION = '/__fallback'
 
 /** `events|agro` — les anciens noms, et eux seuls. */
-const ANCIENS = Object.keys(ANCIENS_SLUGS).join('|')
+const ANCIENS = [...ANCIENS_SLUGS.keys()].join('|')
 
 export const ROUTES_ANCIENNES_ADRESSES: RouteVercel[] = [
   // `?branche=events` sur les trois pages qui acceptent le paramètre.

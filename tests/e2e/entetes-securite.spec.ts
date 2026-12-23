@@ -46,6 +46,17 @@ test.describe('en-têtes de sécurité', () => {
     expect(csp).toContain('frame-src https://www.openstreetmap.org')
   })
 
+  /**
+   * Ce serveur n'a pas de mot de passe d'administration : l'écran n'existe pas.
+   * Le routeur de Vue ignore la casse, et `/ADMIN` l'affichait quand même.
+   */
+  test('l’espace de suivi n’existe pas sans mot de passe, quelle que soit la casse', async ({ request }) => {
+    for (const chemin of ['/admin', '/ADMIN', '/Admin/', '/aDmIn/00000000-0000-4000-8000-000000000000']) {
+      const reponse = await request.get(chemin, { maxRedirects: 0 })
+      expect(reponse.status(), chemin).toBe(404)
+    }
+  })
+
   test('les images gardent leur cache et leurs protections', async ({ page }) => {
     const reponse = await page.goto('/images/hero-reception.jpg')
     const entetes = reponse?.headers() ?? {}

@@ -37,15 +37,19 @@ export type BranchUrlSlug = (typeof BRANCH_URL_SLUGS)[BranchSlug]
  * Ils ne sont **pas** acceptés par les pages : les faire fonctionner des deux
  * côtés donnerait deux adresses pour le même contenu, qui se disputeraient
  * l'index. Seule la redirection les connaît.
+ *
+ * Une `Map`, comme la table suivante, et non un objet : la clé vient de
+ * l'adresse, et un objet répond aussi aux noms qu'il hérite. `?branche=constructor`
+ * y trouvait une fonction — et renvoyait un 301 vers son code source.
  */
-export const ANCIENS_SLUGS: Record<string, BranchUrlSlug> = {
-  events: 'evenementiel',
-  agro: 'agro-business',
-}
+export const ANCIENS_SLUGS: ReadonlyMap<string, BranchUrlSlug> = new Map([
+  ['events', 'evenementiel'],
+  ['agro', 'agro-business'],
+])
 
-const DEPUIS_URL = Object.fromEntries(
-  Object.entries(BRANCH_URL_SLUGS).map(([interne, url]) => [url, interne]),
-) as Record<string, BranchSlug>
+const DEPUIS_URL: ReadonlyMap<string, BranchSlug> = new Map(
+  Object.entries(BRANCH_URL_SLUGS).map(([interne, url]) => [url, interne as BranchSlug]),
+)
 
 /** Identifiant interne → segment d'URL. */
 export function versUrl(slug: BranchSlug): string {
@@ -59,5 +63,5 @@ export function versUrl(slug: BranchSlug): string {
  */
 export function depuisUrl(valeur: unknown): BranchSlug | null {
   const brut = Array.isArray(valeur) ? valeur[0] : valeur
-  return typeof brut === 'string' ? (DEPUIS_URL[brut] ?? null) : null
+  return typeof brut === 'string' ? (DEPUIS_URL.get(brut) ?? null) : null
 }

@@ -5,6 +5,7 @@ import * as schema from '../../server/database/schema'
 import {
   ANONYMISED_MARKER,
   buildAnonymiseQuery,
+  buildFingerprintPurgeQuery,
   retentionCutoff,
 } from '../../server/utils/quoteRetention'
 
@@ -96,5 +97,22 @@ describe('buildAnonymiseQuery', () => {
   it('passe la borne en ISO, avec son type', () => {
     expect(requete.params).toContain('2024-10-03T12:00:00.000Z')
     expect(requete.sql).toContain('::timestamptz')
+  })
+})
+
+/**
+ * L'empreinte d'adresse ne sert qu'une heure. Gardée deux ans, elle n'avait
+ * plus d'usage — et celles d'avant le 23 décembre 2026 se retournent.
+ */
+describe('buildFingerprintPurgeQuery', () => {
+  const requete = buildFingerprintPurgeQuery(db, new Date('2026-12-23T03:00:00Z')).toSQL()
+
+  it('n’efface que l’empreinte, au bout de vingt-quatre heures', () => {
+    expect(requete.sql).toMatch(/^update "quote_requests" set "ip_hash" = \$1 where/)
+    expect(requete.params).toEqual([null, '2026-12-22T03:00:00.000Z'])
+  })
+
+  it('ne repasse pas sur une ligne déjà effacée', () => {
+    expect(requete.sql).toContain('"ip_hash" is not null')
   })
 })

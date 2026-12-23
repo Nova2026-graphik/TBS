@@ -257,7 +257,10 @@ export const quoteRequests = pgTable(
      * Anonymisée en même temps que le reste, passé le délai de conservation.
      */
     internalNote: text('internal_note'),
-    /** Conservé pour la limitation de débit et l'analyse anti-spam. */
+    /**
+     * Pour la limitation de débit et la reconnaissance des doublons, rien
+     * d'autre : effacée au bout de 24 heures — cf. `purgeQuoteFingerprints`.
+     */
     ipHash: varchar('ip_hash', { length: 64 }),
     userAgent: varchar('user_agent', { length: 400 }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -290,7 +293,7 @@ export const adminAttempts = pgTable(
   'admin_attempts',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    /** SHA-256 tronqué de l'adresse — jamais l'adresse elle-même. */
+    /** Empreinte tronquée de l'adresse — jamais l'adresse elle-même. */
     ipHash: varchar('ip_hash', { length: 64 }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

@@ -9,6 +9,7 @@
  * L'envoi ne peut pas propager d'erreur : signaler une panne ne doit pas en
  * provoquer une seconde.
  */
+import { apresReponse } from '../utils/apresReponse'
 import { isMailTransportReady, sendEmail } from '../utils/mailer'
 import {
   buildErrorReport,
@@ -44,8 +45,9 @@ export default defineNitroPlugin((nitroApp) => {
     }
 
     // Volontairement non attendu : la réponse d'erreur part immédiatement,
-    // l'alerte suit. Toute défaillance d'envoi est avalée ici même.
-    void sendEmail(
+    // l'alerte suit — cf. `apresReponse`, sans quoi Vercel ne la laisserait pas
+    // finir. Toute défaillance d'envoi est avalée ici même.
+    apresReponse(sendEmail(
       {
         to: config.notifyEmail,
         subject: `Erreur ${report.statusCode} — ${report.path}`,
@@ -58,6 +60,6 @@ export default defineNitroPlugin((nitroApp) => {
       config.mail,
     ).catch((sendError) => {
       console.error('[erreur] alerte non envoyée :', sendError)
-    })
+    }))
   })
 })
