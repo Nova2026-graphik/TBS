@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { Branch, Domain, Equipment } from '#shared/types'
+import type { Branch, Domain } from '#shared/types'
+import type { Effectifs } from '#shared/utils/compteurs'
 
 /**
  * Grille des domaines d'une branche, avec sa tuile d'appel à l'action.
@@ -24,7 +25,7 @@ import type { Branch, Domain, Equipment } from '#shared/types'
 const props = defineProps<{
   branch: Branch
   domains: Domain[]
-  equipment: Equipment[]
+  effectifs: Effectifs
   tone?: 'dark' | 'light'
 }>()
 
@@ -36,11 +37,11 @@ const sombre = computed(() => (props.tone ?? 'dark') === 'dark')
 const tuiles = computed(() =>
   domainesDeLaBranche(props.domains, props.branch.slug).map(d => ({
     domaine: d,
-    total: referencesDuDomaine(props.equipment, d.slug),
+    total: props.effectifs[d.slug] ?? 0,
   })),
 )
 
-const total = computed(() => referencesDeLaBranche(props.equipment, props.domains, props.branch.slug))
+const total = computed(() => referencesDeLaBranche(props.effectifs, props.domains, props.branch.slug))
 
 /** Texte propre à la branche ; Équipements y insère son nombre de références. */
 const accroche = computed(() =>

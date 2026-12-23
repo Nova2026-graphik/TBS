@@ -28,7 +28,14 @@ const { collection, libelleTheme, dateLisible } = useConseils()
 
 const { data: articles } = await useAsyncData(
   () => `conseils-${collection.value}`,
-  () => queryCollection(collection.value).order('publishedAt', 'DESC').all(),
+  // Sans `select`, le texte intégral de chaque article partait avec le sommaire.
+  () => queryCollection(collection.value)
+    .order('publishedAt', 'DESC')
+    .select(
+      'path', 'title', 'shortTitle', 'description', 'category', 'publishedAt',
+      'readingTime', 'image', 'imageAlt', 'featured', 'calculator',
+    )
+    .all(),
   { watch: [collection] },
 )
 

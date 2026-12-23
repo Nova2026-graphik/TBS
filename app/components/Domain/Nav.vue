@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { Branch, Domain, DomainSlug, Equipment } from '#shared/types'
+import type { Branch, Domain, DomainSlug } from '#shared/types'
+import type { Effectifs } from '#shared/utils/compteurs'
 
 /**
  * Navigation entre domaines — colonne collante en bureau, bandeau défilant
@@ -17,7 +18,7 @@ import type { Branch, Domain, DomainSlug, Equipment } from '#shared/types'
 const props = defineProps<{
   branches: Branch[]
   domains: Domain[]
-  references: Equipment[]
+  effectifs: Effectifs
   active: DomainSlug
   branch: Branch
 }>()
@@ -28,7 +29,7 @@ const freres = computed(() =>
     .filter(d => d.branch === props.branch.slug)
     .map(d => ({
       ...d,
-      total: props.references.filter(r => r.domain === d.slug).length,
+      total: props.effectifs[d.slug] ?? 0,
     })),
 )
 

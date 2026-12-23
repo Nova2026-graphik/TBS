@@ -41,7 +41,7 @@ function domaineDe(slug?: string) {
 /** Effectifs de la branche active, comptés — jamais écrits. */
 const nbDomaines = computed(() => domainesDeLaBranche(data.value.domains, active.value).length)
 const nbReferences = computed(() =>
-  referencesDeLaBranche(data.value.equipment ?? [], data.value.domains, active.value),
+  referencesDeLaBranche(data.value.effectifs, data.value.domains, active.value),
 )
 
 usePageSeo({
@@ -131,7 +131,7 @@ useBreadcrumbSchema([{ name: 'Nos services', path: '/services' }])
             <DomainGrid
               :branch="activeBranch"
               :domains="data.domains"
-              :equipment="data.equipment ?? []"
+              :effectifs="data.effectifs"
               tone="light"
             />
           </div>

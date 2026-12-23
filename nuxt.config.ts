@@ -11,6 +11,7 @@ import {
   buildTimeSecurityOptions,
   contentSecurityPolicyHeaderName,
 } from './server/utils/securityHeaders'
+import { QUALITE_PHOTO, QUALITE_VIGNETTE } from './app/utils/imageSizes'
 import { ROUTES_ANCIENNES_ADRESSES } from './server/utils/routesVercel'
 
 /**
@@ -288,6 +289,11 @@ export default defineNuxtConfig({
     '/images/**': {
       headers: { ...enTetesStatiques, 'cache-control': 'public, max-age=2592000' },
     },
+    // Textes du site : l'adresse porte l'empreinte de leur contenu. Ils étaient
+    // revalidés à chaque page, qui attend leur arrivée pour devenir interactive.
+    '/_i18n/**': {
+      headers: { ...enTetesStatiques, 'cache-control': 'public, max-age=31536000, immutable' },
+    },
   },
 
   future: { compatibilityVersion: 4 },
@@ -380,6 +386,23 @@ export default defineNuxtConfig({
       nitroConfig.routeRules['/sitemap.xml'] = {
         redirect: { to: '/sitemap_index.xml', statusCode: 301 },
       }
+
+      /**
+       * Optimiseur d'images de Vercel : n'accepter que ce que le site demande.
+       *
+       * Sans ces deux listes, que `@nuxt/image` ne sait pas transmettre, il
+       * traite toute photo du site à toute qualité de 1 à 100. N'importe qui
+       * pouvait donc épuiser le quota mensuel en quelques milliers de requêtes.
+       * Le total permis reste supérieur au quota : le repli de
+       * `app/plugins/images-secours.client.ts` couvre ce qui passe encore.
+       */
+      const images = nitroConfig.vercel?.config?.images
+      if (images) {
+        Object.assign(images, {
+          qualities: [QUALITE_VIGNETTE, QUALITE_PHOTO],
+          localPatterns: [{ pathname: '^/images/.*$', search: '' }],
+        })
+      }
     },
   },
 
@@ -452,14 +475,26 @@ export default defineNuxtConfig({
      * dans le processus et sert aussi `nuxt dev`.
      */
     provider: process.env.VERCEL ? 'vercel' : 'ipx',
-    quality: 74,
+    /**
+     * Pas de `quality` globale : `<NuxtImg>` la transmet à chaque image, où
+     * elle l'emporte sur celle du préréglage. Toutes les images sortaient ainsi
+     * à 74, vignettes comprises. En échange, chaque image doit porter un
+     * `preset` ou un `quality` — `tests/unit/images.spec.ts` y veille —, faute
+     * de quoi Vercel la servirait à 100.
+     */
     format: ['webp'],
+    /**
+     * Largeurs ajoutées aux points de rupture. L'optimiseur de Vercel ne sert
+     * que les largeurs déclarées ici et arrondit à la suivante : sans elles,
+     * une vignette de 42 px partait en 640 px de large. IPX, en local, sert
+     * n'importe quelle largeur — rien ne s'y voyait.
+     */
+    screens: { vignette: 96, carte: 384 },
     presets: {
-      // 60 au lieu de 72 : sur une vignette rendue à ~300 px de large, la
-      // différence est indiscernable et le fichier perd un cinquième de son
-      // poids. La galerie en affiche vingt-trois.
-      card: { modifiers: { format: 'webp', quality: 60 } },
-      hero: { modifiers: { format: 'webp', quality: 78 } },
+      // Sur une vignette rendue à ~300 px de large, la différence avec une
+      // photo est indiscernable, et le fichier perd plus du quart de son poids.
+      card: { modifiers: { format: 'webp', quality: QUALITE_VIGNETTE } },
+      hero: { modifiers: { format: 'webp', quality: QUALITE_PHOTO } },
     },
   },
 
