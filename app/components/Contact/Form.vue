@@ -53,6 +53,7 @@ const BRANCHE_PAR_TYPE: Record<string, string> = {
   'Événement d\'entreprise': BRANCH_OPTIONS[1]!,
 }
 
+const nuxtApp = useNuxtApp()
 const route = useRoute()
 const info = useSiteInfo()
 const { t, tm, rt } = useI18n()
@@ -217,6 +218,28 @@ function texteDeRequete(valeur: unknown): string {
   return typeof valeur === 'string' ? valeur : ''
 }
 
+/**
+ * Saisie commencée avant l'arrivée du code, sur un réseau lent. Vue ne garde
+ * que celle des champs de texte : téléphone, e-mail, date, nombre d'invités et
+ * type de demande repartaient à vide, le plus souvent sans un mot.
+ *
+ * La branche choisie, elle, change les champs affichés : elle attend la fin de
+ * l'hydratation.
+ */
+let brancheSaisie: BranchSlug | undefined
+
+onBeforeMount(() => {
+  if (!nuxtApp.isHydrating) return
+
+  for (const champ of ['phone', 'email', 'requestType', 'eventDate', 'guestCount'] as const) {
+    const saisie = document.querySelector<HTMLInputElement | HTMLSelectElement>(`#field-${champ}`)?.value
+    if (saisie) form[champ] = saisie
+  }
+
+  const cochee = document.querySelector<HTMLInputElement>('input[name="branche"]:checked')?.value
+  brancheSaisie = site.value.branches.find(b => b.slug === cochee && b.slug !== brancheChoisie.value)?.slug
+})
+
 onMounted(() => {
   /**
    * La branche arrive par son nom public — `?branche=evenementiel` — et se
@@ -228,7 +251,7 @@ onMounted(() => {
    * échouaient donc en silence, et le renommage aurait ajouté
    * « Événementiel » à la liste des perdantes.
    */
-  const slug = depuisUrl(route.query.branche)
+  const slug = brancheSaisie ?? depuisUrl(route.query.branche)
   if (slug) brancheChoisie.value = slug
 
   const invites = Number(texteDeRequete(route.query.invites))
@@ -407,9 +430,12 @@ const LABEL = 'text-[0.6875rem] uppercase tracking-[0.18em] text-ink-mute max-lg
   </div>
 
   <!-- Formulaire -->
-  <!-- `@input` en délégation : un seul écouteur pour les neuf champs. -->
+  <!-- `@input` en délégation : un seul écouteur pour les neuf champs.
+       `method="dialog"` : avant l'arrivée du code, « Envoyer » ne fait rien.
+       Il rechargeait la page, et vidait le formulaire. -->
   <form
     v-else
+    method="dialog"
     class="flex flex-col gap-7"
     novalidate
     @input="markStarted"
