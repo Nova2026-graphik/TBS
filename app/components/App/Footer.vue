@@ -77,6 +77,7 @@ const legalLinks = computed(() => [
             alt="TBS Distribution S.A.R.L"
             width="400"
             height="200"
+            quality="74"
             loading="lazy"
             class="h-9 w-auto"
           />

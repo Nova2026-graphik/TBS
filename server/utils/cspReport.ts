@@ -1,11 +1,10 @@
 /**
  * Violations de la politique de contenu.
  *
- * La CSP est servie en `Report-Only` : le navigateur signale, il ne bloque
- * pas. Encore faut-il que le signalement arrive quelque part — sans point de
- * collecte, les violations partent dans la console du visiteur et personne
- * ne les voit jamais. C'était le cas jusqu'ici, ce qui rendait le mode
- * `report-only` strictement décoratif.
+ * La CSP bloque depuis le 16 décembre 2026, et chaque blocage se signale ici :
+ * une injection arrêtée, ou — plus probable — une ressource légitime que la
+ * politique a oubliée. Sans point de collecte, les violations partiraient dans
+ * la console du visiteur et personne ne les verrait jamais.
  *
  * Deux formats coexistent, et il faut les accepter tous les deux :
  *

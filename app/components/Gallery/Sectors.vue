@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { Branch, Domain, Equipment } from '#shared/types'
+import type { Branch, Domain } from '#shared/types'
+import type { Effectifs } from '#shared/utils/compteurs'
 
 /**
  * Accordéon horizontal des quatre secteurs, chacun dépliant ses domaines.
@@ -44,8 +45,8 @@ import type { Branch, Domain, Equipment } from '#shared/types'
 const props = defineProps<{
   branches: Branch[]
   domains: Domain[]
-  /** Le catalogue entier : les compteurs s'en déduisent, rien n'est écrit en dur. */
-  equipment: Equipment[]
+  /** Références par domaine, comptées dans les données : rien n'est écrit en dur. */
+  effectifs: Effectifs
 }>()
 
 /**
@@ -70,7 +71,7 @@ const sectors = computed(() =>
       .filter(domain => domain.branch === branch.slug)
       .map(domain => ({
         ...domain,
-        total: props.equipment.filter(e => e.domain === domain.slug).length,
+        total: props.effectifs[domain.slug] ?? 0,
       }))
     return {
       ...branch,
@@ -280,7 +281,7 @@ const sizesHalfMd = SIZES_HALF_MD
               <DomainGrid
                 :branch="branches.find(b => b.slug === sector.slug)!"
                 :domains="domains"
-                :equipment="equipment"
+                :effectifs="effectifs"
                 tone="dark"
               />
             </div>

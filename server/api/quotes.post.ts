@@ -5,12 +5,15 @@
  *  - validation stricte (Zod) et normalisation avant écriture ;
  *  - champ piège `company` : rempli = robot, on renvoie 200 sans écrire ;
  *  - délai minimum de remplissage (`elapsedMs`) ;
- *  - limitation de débit par IP hachée, comptée en base sur une fenêtre
- *    glissante d'une heure — cf. `utils/rateLimit.ts` — et sur une IP qui
+ *  - limitation de débit par empreinte d'IP — cf. `utils/empreinteIp.ts` —,
+ *    comptée en base sur une fenêtre glissante d'une heure, et sur une IP qui
  *    n'est lue dans un en-tête que derrière un proxy déclaré de confiance,
  *    cf. `utils/clientIp.ts` ;
- *  - envoi répété reconnu et rendu sans seconde écriture, accusés de
- *    réception plafonnés par adresse et par jour — cf. `utils/quoteGuards.ts`.
+ *  - envoi répété reconnu et rendu sans seconde écriture. Le quota, cette
+ *    recherche et l'écriture se font d'un bloc, sans quoi des envois
+ *    simultanés passent tous — cf. `utils/quoteAdmission.ts` ;
+ *  - accusés de réception plafonnés par adresse et par jour — cf.
+ *    `utils/quoteGuards.ts`.
  *
  * Sans base de données, la demande est journalisée côté serveur et la
  * réponse reste un succès : le formulaire ne casse jamais en production.
@@ -19,11 +22,11 @@
  * demandeur reçoit un accusé de réception. L'envoi est borné dans le temps et
  * ne peut jamais faire échouer la requête — cf. `utils/quoteNotification.ts`.
  */
-import { createHash } from 'node:crypto'
 import { useDb } from '../database/client'
-import * as schema from '../database/schema'
-import { getClientIp, parseTrustedProxy, rateLimitSubject } from '../utils/clientIp'
-import { countAcknowledgements, findDuplicateQuote, shouldAcknowledge } from '../utils/quoteGuards'
+import { empreinteVisiteur } from '../utils/empreinteIp'
+import { admettreDevis } from '../utils/quoteAdmission'
+import type { Admission } from '../utils/quoteAdmission'
+import { countAcknowledgements, shouldAcknowledge } from '../utils/quoteGuards'
 import { notifyQuote } from '../utils/quoteNotification'
 import { isQuoteRateLimited } from '../utils/rateLimit'
 import { formatIssues, looksAutomated, quoteSchema } from '../utils/quoteValidation'
@@ -37,6 +40,13 @@ function avecDetails(message: string, details?: Record<string, string>): string 
     .filter(([, v]) => v.length > 0)
     .map(([k, v]) => `${k} : ${v}`)
   return lignes.length ? [...lignes, '', message].join('\n') : message
+}
+
+function tropDeDemandes() {
+  return createError({
+    statusCode: 429,
+    message: 'Trop de demandes. Réessayez dans une heure ou appelez-nous.',
+  })
 }
 
 export default defineEventHandler(async (event) => {
@@ -69,23 +79,11 @@ export default defineEventHandler(async (event) => {
    * autres, et un seul robot suffirait à fermer le formulaire à tout le monde.
    * Le piège et le délai minimum restent en place pour ce cas.
    */
-  const ip = getClientIp(event, {
-    trustedProxy: parseTrustedProxy(config.security.trustedProxy),
-    hops: Number(config.security.trustedProxyHops || 1),
-  })
-  // IPv6 : le préfixe /64, pas l'adresse — cf. `rateLimitSubject`.
-  const ipHash = ip ? createHash('sha256').update(rateLimitSubject(ip)).digest('hex').slice(0, 64) : null
+  const ipHash = empreinteVisiteur(event)
   const limit = Number(config.quoteRateLimitPerHour || 10)
 
-  if (ipHash) {
-    const rate = await isQuoteRateLimited(db, ipHash, limit)
-    if (rate.limited) {
-      throw createError({
-        statusCode: 429,
-        message: 'Trop de demandes. Réessayez dans une heure ou appelez-nous.',
-      })
-    }
-  }
+  // Premier tri, à peu de frais. Le compte qui décide est celui d'`admettreDevis`.
+  if (ipHash && (await isQuoteRateLimited(db, ipHash, limit)).limited) throw tropDeDemandes()
 
   const record = {
     name: payload.name,
@@ -101,33 +99,13 @@ export default defineEventHandler(async (event) => {
     userAgent: getRequestHeader(event, 'user-agent')?.slice(0, 400) ?? null,
   }
 
-  /**
-   * Envoi répété — double clic, nouvel essai après une connexion coupée : la
-   * demande est déjà là, on la rend sans l'écrire ni la notifier une seconde
-   * fois. Une erreur de lecture laisse passer : au pire, un doublon.
-   */
-  if (db && ipHash) {
-    try {
-      const existante = await findDuplicateQuote(db, { ipHash, phone: record.phone, message: record.message })
-      if (existante) return { ok: true, id: existante, persisted: true, notified: false, duplicate: true }
-    }
-    catch (error) {
-      console.error('[devis] recherche de doublon impossible :', error)
-    }
-  }
-
   let id: string | null = null
   let persisted = false
 
   if (db) {
+    let admission: Admission
     try {
-      const [row] = await db
-        .insert(schema.quoteRequests)
-        .values(record)
-        .returning({ id: schema.quoteRequests.id })
-
-      id = row?.id ?? null
-      persisted = true
+      admission = await admettreDevis(db, record, limit)
     }
     catch (error) {
       console.error('[devis] écriture impossible :', error)
@@ -136,6 +114,17 @@ export default defineEventHandler(async (event) => {
         message: 'Envoi impossible pour l\'instant. Appelez-nous au (+228) 90 10 85 10.',
       })
     }
+
+    if (admission.etat === 'quota') throw tropDeDemandes()
+
+    // Envoi répété — double clic, nouvel essai après une connexion coupée : la
+    // demande est déjà là, on la rend sans la notifier une seconde fois.
+    if (admission.etat === 'doublon') {
+      return { ok: true, id: admission.id, persisted: true, notified: false, duplicate: true }
+    }
+
+    id = admission.id
+    persisted = true
   }
   else {
     // Pas de base configurée : on trace pour que la demande ne soit pas perdue,

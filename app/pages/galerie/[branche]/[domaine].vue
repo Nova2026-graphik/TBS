@@ -44,11 +44,7 @@ if (!branch.value || !domain.value || domain.value.branch !== branch.value.slug)
 const domaine = computed(() => domain.value!)
 const branche = computed(() => branch.value!)
 
-const references = computed(() =>
-  // `?? []` : la réponse de `/api/site-content` survit à un déploiement, et
-  // peut donc dater d'une version où ce champ n'existait pas encore.
-  (data.value.equipment ?? []).filter(e => e.domain === domaineParam.value),
-)
+const { data: references } = await useReferences(domaineParam.value)
 
 /** Rang du domaine dans sa branche — « Domaine 01 / 13 ». */
 const freres = computed(() => data.value.domains.filter(d => d.branch === branche.value.slug))
@@ -165,7 +161,7 @@ const sizesThird = SIZES_THIRD
       <DomainNav
         :branches="data.branches"
         :domains="data.domains"
-        :references="data.equipment ?? []"
+        :effectifs="data.effectifs"
         :active="(domaineParam as DomainSlug)"
         :branch="branche"
       />

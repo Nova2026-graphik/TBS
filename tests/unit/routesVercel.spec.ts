@@ -70,7 +70,7 @@ describe('routes Vercel des anciennes adresses', () => {
   })
 
   it('couvrent exactement les anciens noms connus', () => {
-    for (const ancien of Object.keys(ANCIENS_SLUGS)) {
+    for (const ancien of ANCIENS_SLUGS.keys()) {
       expect(versLaFonction(`/services?branche=${ancien}`), ancien).toBe(true)
     }
   })

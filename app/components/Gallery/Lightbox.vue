@@ -83,6 +83,7 @@ const sizesLightbox = SIZES_LIGHTBOX
               :src="current.image"
               :alt="current.imageAlt"
               :sizes="sizesLightbox"
+              preset="hero"
               width="1600"
               height="1067"
               class="max-h-[68svh] w-auto object-contain"

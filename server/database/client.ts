@@ -16,7 +16,8 @@ let _db: Database | null = null
 let _sql: ReturnType<typeof postgres> | null = null
 let _attempted = false
 
-function resolveConnectionString(): string | undefined {
+/** URL de la base, ou `undefined` si aucune n'est configurée. */
+export function resolveConnectionString(): string | undefined {
   // useRuntimeConfig() n'est pas disponible hors contexte Nitro (ex. scripts
   // de seed) : on retombe alors sur process.env.
   try {

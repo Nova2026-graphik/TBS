@@ -134,6 +134,18 @@ test.describe('les anciennes adresses redirigent en 301', () => {
     )
   })
 
+  /**
+   * `constructor` et ses semblables existent sur tout objet JavaScript : l'un
+   * d'eux suffisait à obtenir un 301, mis en cache pour de bon, vers le code
+   * source d'une fonction.
+   */
+  test('un nom de branche inventé est ignoré, même hérité d’un objet', async ({ request }) => {
+    for (const nom of ['constructor', 'toString', '__proto__', 'inconnue']) {
+      const reponse = await request.get(`/services?branche=${nom}`, { maxRedirects: 0 })
+      expect(reponse.status(), nom).toBe(200)
+    }
+  })
+
   test('le formulaire de devis reçoit la bonne branche', async ({ page }) => {
     await arrive(page, '/contact?branche=events', /branche=evenementiel$/)
     await pageInteractive(page)

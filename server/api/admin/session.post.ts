@@ -9,8 +9,11 @@
  * retient que les **échecs**. En mémoire, il ne valait rien en serverless ; et
  * en comptant aussi les réussites, dix connexions légitimes dans l'heure
  * verrouillaient l'accès à qui s'en sert normalement.
+ *
+ * La tentative se réserve **avant** la vérification et se rend en cas de
+ * succès : notée après coup, elle laissait passer tout ce qui arrivait en même
+ * temps — cf. `reserveAdminAttempt`.
  */
-import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import {
   createSessionToken,
@@ -18,8 +21,8 @@ import {
   SESSION_TTL_MS,
 } from '../../utils/adminSession'
 import { useDb } from '../../database/client'
-import { getClientIp, parseTrustedProxy, rateLimitSubject } from '../../utils/clientIp'
-import { isAdminRateLimited, recordAdminFailure } from '../../utils/rateLimit'
+import { empreinteVisiteur } from '../../utils/empreinteIp'
+import { reserveAdminAttempt } from '../../utils/rateLimit'
 import { adminCookieName, requireAdminEnabled } from '../../utils/requireAdmin'
 
 /** Dix essais par heure et par adresse : large pour un humain, court pour un robot. */
@@ -29,18 +32,13 @@ const schema = z.object({ password: z.string().min(1).max(200) })
 
 export default defineEventHandler(async (event) => {
   const password = requireAdminEnabled()
-  const config = useRuntimeConfig()
 
-  const ip = getClientIp(event, {
-    trustedProxy: parseTrustedProxy(config.security.trustedProxy),
-    hops: Number(config.security.trustedProxyHops || 1),
-  }) ?? 'inconnue'
-  // IPv6 : le préfixe /64 — un attaquant en possède des milliards d'adresses.
-  const key = `admin:${createHash('sha256').update(rateLimitSubject(ip)).digest('hex').slice(0, 32)}`
+  // Sans adresse fiable, un seul quota pour tous : ici, mieux vaut un accès
+  // fermé qu'une porte sans limite.
+  const key = `admin:${(empreinteVisiteur(event) ?? 'inconnue').slice(0, 32)}`
 
-  const db = useDb()
-
-  if ((await isAdminRateLimited(db, key, MAX_ATTEMPTS_PER_HOUR)).limited) {
+  const tentative = await reserveAdminAttempt(useDb(), key, MAX_ATTEMPTS_PER_HOUR)
+  if (tentative.limited) {
     throw createError({
       statusCode: 429,
       message: 'Trop de tentatives. Réessayez dans une heure.',
@@ -49,9 +47,10 @@ export default defineEventHandler(async (event) => {
 
   const parsed = schema.safeParse(await readBody(event))
   if (!parsed.success || !isPasswordValid(parsed.data.password, password)) {
-    await recordAdminFailure(db, key)
     throw createError({ statusCode: 401, message: 'Mot de passe incorrect' })
   }
+
+  await tentative.release()
 
   const expiresAt = Date.now() + SESSION_TTL_MS
   setCookie(event, adminCookieName(), createSessionToken(password, expiresAt), {

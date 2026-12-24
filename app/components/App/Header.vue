@@ -76,6 +76,7 @@ onClickOutside(drawerRef, () => {
           alt="TBS Distribution S.A.R.L"
           width="400"
           height="200"
+          quality="74"
           preload
           class="h-[clamp(2rem,4.2vw,3.125rem)] w-auto"
         />
