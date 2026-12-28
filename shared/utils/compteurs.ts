@@ -1,4 +1,4 @@
-import type { BranchSlug, Domain, DomainSlug, Equipment } from '../types'
+import type { BranchSlug, Domain, DomainSlug } from '../types'
 
 /**
  * Compteurs affichés sur le site, tous calculés.
@@ -15,19 +15,20 @@ import type { BranchSlug, Domain, DomainSlug, Equipment } from '../types'
  * affichés contre les données.
  */
 
-/** Nombre de références d'un domaine. */
-export function referencesDuDomaine(equipment: readonly Equipment[], domaine: DomainSlug): number {
-  return equipment.filter(e => e.domain === domaine).length
-}
+/**
+ * Nombre de références par domaine, compté par `/api/site-content`. Un domaine
+ * sans référence en est absent : lire `effectifs[slug] ?? 0`.
+ */
+export type Effectifs = Partial<Record<DomainSlug, number>>
 
 /** Nombre de références d'une branche, tous domaines confondus. */
 export function referencesDeLaBranche(
-  equipment: readonly Equipment[],
+  effectifs: Effectifs,
   domains: readonly Domain[],
   branche: BranchSlug,
 ): number {
-  const slugs = new Set(domains.filter(d => d.branch === branche).map(d => d.slug))
-  return equipment.filter(e => slugs.has(e.domain)).length
+  return domainesDeLaBranche(domains, branche)
+    .reduce((somme, d) => somme + (effectifs[d.slug] ?? 0), 0)
 }
 
 /** Domaines d'une branche, dans l'ordre du site. */

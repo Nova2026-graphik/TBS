@@ -1,6 +1,3 @@
-import { getFaqItems } from '../utils/repository'
+import { contenuDuSite } from '../utils/contenuSite'
 
-export default defineEventHandler(async () => {
-  const { data, source } = await getFaqItems()
-  return { data, source }
-})
+export default defineEventHandler(async () => (await contenuDuSite('fr')).faq)

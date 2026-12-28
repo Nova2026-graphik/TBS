@@ -1,6 +1,3 @@
-import { getBranches } from '../utils/repository'
+import { contenuDuSite } from '../utils/contenuSite'
 
-export default defineEventHandler(async () => {
-  const { data, source } = await getBranches()
-  return { data, source }
-})
+export default defineEventHandler(async () => (await contenuDuSite('fr')).branches)

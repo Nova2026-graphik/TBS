@@ -12,7 +12,7 @@
 import { QUOTE_RETENTION_MONTHS } from '#shared/utils/legalData'
 import { useDb } from '../../database/client'
 import { purgeRevokedSessions } from '../../utils/adminRevocation'
-import { anonymiseExpiredQuotes } from '../../utils/quoteRetention'
+import { anonymiseExpiredQuotes, purgeQuoteFingerprints } from '../../utils/quoteRetention'
 import { purgeAdminAttempts } from '../../utils/rateLimit'
 
 interface AnonymiseTaskResult {
@@ -24,6 +24,8 @@ interface AnonymiseTaskResult {
   tentatives?: number
   /** Révocations de sessions déjà expirées, effacées au même passage. */
   revocations?: number
+  /** Demandes dont l'empreinte d'adresse a été effacée au même passage. */
+  empreintes?: number
   error?: string
 }
 
@@ -69,7 +71,16 @@ export default defineTask({
         console.error('[admin] purge des révocations impossible :', error)
       }
 
-      return { result: { count, cutoff: cutoff.toISOString(), tentatives, revocations } }
+      // Une empreinte d'adresse ne sert qu'une heure — cf. `purgeQuoteFingerprints`.
+      let empreintes: number | undefined
+      try {
+        empreintes = await purgeQuoteFingerprints(db)
+      }
+      catch (error) {
+        console.error('[devis] effacement des empreintes impossible :', error)
+      }
+
+      return { result: { count, cutoff: cutoff.toISOString(), tentatives, revocations, empreintes } }
     }
     catch (error) {
       // Une purge qui échoue ne doit pas faire tomber le serveur : elle

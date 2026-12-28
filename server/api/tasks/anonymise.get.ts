@@ -18,6 +18,7 @@ interface ResultatAnonymisation {
   cutoff?: string
   tentatives?: number
   revocations?: number
+  empreintes?: number
   error?: string
 }
 

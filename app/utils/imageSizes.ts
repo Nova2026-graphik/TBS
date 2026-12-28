@@ -116,3 +116,11 @@ export const DENSITIES_FULL = '1'
  * l'accueil était de l'attente avant le début du téléchargement.
  */
 export const PRECHARGE_LCP = { fetchPriority: 'high' } as const
+
+/**
+ * Qualités de compression, reprises par les préréglages de `nuxt.config.ts`.
+ * Ce sont aussi les seules que l'optimiseur de Vercel accepte : une image qui
+ * en demanderait une autre ne s'afficherait pas.
+ */
+export const QUALITE_VIGNETTE = 60
+export const QUALITE_PHOTO = 74

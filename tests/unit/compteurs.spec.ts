@@ -4,7 +4,6 @@ import {
   domainesDeLaBranche,
   effectifsPar,
   referencesDeLaBranche,
-  referencesDuDomaine,
 } from '../../shared/utils/compteurs'
 
 /**
@@ -13,22 +12,28 @@ import {
  * des données inventées ne dirait rien du nombre inscrit à l'écran.
  */
 describe('compteurs', () => {
+  const effectifs = effectifsPar(equipment, e => e.domain)
+
   it('compte les références d’un domaine', () => {
-    const n = referencesDuDomaine(equipment, 'mobilier-bureau')
-    expect(n).toBe(equipment.filter(e => e.domain === 'mobilier-bureau').length)
-    expect(n).toBeGreaterThan(0)
+    expect(effectifs['mobilier-bureau']).toBe(
+      equipment.filter(e => e.domain === 'mobilier-bureau').length,
+    )
+    expect(effectifs['mobilier-bureau']).toBeGreaterThan(0)
   })
 
   it('somme les références d’une branche sur ses domaines', () => {
-    const parDomaine = domainesDeLaBranche(domains, 'equipements')
-      .map(d => referencesDuDomaine(equipment, d.slug))
-      .reduce((a, b) => a + b, 0)
-    expect(referencesDeLaBranche(equipment, domains, 'equipements')).toBe(parDomaine)
+    const slugs = new Set(domainesDeLaBranche(domains, 'equipements').map(d => d.slug))
+    expect(referencesDeLaBranche(effectifs, domains, 'equipements'))
+      .toBe(equipment.filter(e => slugs.has(e.domain)).length)
+  })
+
+  it('compte zéro pour un domaine sans référence', () => {
+    expect(referencesDeLaBranche({}, domains, 'equipements')).toBe(0)
   })
 
   it('les quatre branches se partagent tout le catalogue', () => {
     const total = (['equipements', 'events', 'etudes', 'agro'] as const)
-      .map(b => referencesDeLaBranche(equipment, domains, b))
+      .map(b => referencesDeLaBranche(effectifs, domains, b))
       .reduce((a, b) => a + b, 0)
     expect(total).toBe(equipment.length)
   })

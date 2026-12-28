@@ -22,7 +22,14 @@ Quatre branches : **TBS Équipements**, **TBS Events**,
 > Base Neon, envoi Brevo, espace de suivi, purge nocturne et référencement
 > sont en service et vérifiés.
 >
-> - **Dernier audit, 20 octobre 2026** :
+> - **Dernier audit, 23 décembre 2026** :
+>   [`docs/audit-2026-12-23.md`](docs/audit-2026-12-23.md) — sécurité et
+>   performance : limites tenues face aux envois simultanés, données des pages
+>   allégées, page interactive une seconde plus tôt, réseau instable.
+> - Audit du 16 décembre 2026 :
+>   [`docs/audit-2026-12-16.md`](docs/audit-2026-12-16.md) — test
+>   d'intrusion : quatorze failles, chacune exploitée puis corrigée.
+> - Audit du 20 octobre 2026 :
 >   [`docs/audit-2026-10-20.md`](docs/audit-2026-10-20.md) — la production
 >   mesurée : Lighthouse mobile et bureau sur six pages, parcours des 68 pages
 >   et de leurs 663 liens et ressources, sécurité, DNS. Deux défauts de
@@ -39,7 +46,7 @@ Quatre branches : **TBS Équipements**, **TBS Events**,
 >   [`docs/audit-2026-10-02.md`](docs/audit-2026-10-02.md) — tous ses
 >   correctifs de code sont appliqués.
 >
-> Vérifications : lint, types, 1 105 tests (1 014 unitaires, 91 parcours),
+> Vérifications : lint, types, 1 250 tests (1 147 unitaires, 103 parcours),
 > build, audit, Lighthouse. Restent ouverts : les douze informations légales
 > et les photos attendues de TBS ; hors code, rétablir GitHub Actions
 > (compte GitHub bloqué pour facturation) — détail et plan d'action dans
@@ -153,7 +160,8 @@ DATABASE_URL=… npm run db:migrate && node .output/server/index.mjs
   (ordre d'affichage) et un `is_published` (dépublication sans suppression).
 - **Transactionnel** — `quote_requests` : les demandes de devis, avec statut
   (`nouveau`, `en_cours`, `devis_envoye`, `gagne`, `perdu`, `spam`), empreinte
-  IP hachée pour la limitation de débit, et horodatage de traitement.
+  de l'adresse IP pour la limitation de débit — effacée au bout de 24 heures —
+  et horodatage de traitement.
 
 ### Dégradation gracieuse
 
@@ -227,6 +235,12 @@ planifiée rend cette phrase vraie : `server/tasks/quotes/anonymise.ts` tourne
 chaque nuit à 3 h et écrase nom, téléphone, e-mail, lieu, description et
 éléments techniques des demandes expirées. Branche, type de demande et dates
 subsistent — des statistiques sans lien avec une personne.
+
+La même tâche efface chaque nuit l'empreinte d'adresse IP des demandes de plus
+de 24 heures : elle ne sert qu'à compter les envois d'une heure et à
+reconnaître un doublon. Cette empreinte est calculée avec une clé
+(`server/utils/empreinteIp.ts`) : un simple SHA-256 d'une adresse IPv4
+s'inverse en moins de deux heures sur un ordinateur ordinaire.
 
 Aucune migration n'est nécessaire : les colonnes `NOT NULL` reçoivent un
 marqueur, qui sert aussi de garde d'idempotence.
@@ -416,13 +430,17 @@ app/
                            conseils/ (index + [slug]), admin/ (index + [id])
   plugins/reveal.ts        Directive v-reveal (IntersectionObserver partagé, SSR-safe)
   plugins/analytics.ts     Collecte des événements de parcours
+  plugins/contenu.client.ts    Contenu demandé d'avance là où la page ne l'a pas
+  plugins/textes.*.ts, reprise.*.ts, images-secours.client.ts
+                           Fichiers perdus en route : voir « Réseau instable »
   utils/imageSizes.ts      Valeurs `sizes` pour <NuxtImg>
   utils/businessLocation.ts    Coordonnées de l'entrepôt — carte, marqueur, itinéraire
   utils/materielReception.ts   Barème du calculateur de matériel
 i18n/locales/              fr.json et en.json — les deux fichiers se correspondent
 content/conseils/          Les sept articles de la rubrique, en Markdown
 server/
-  api/                     site-content, branches, gallery, faq, health (GET) · quotes (POST)
+  api/                     site-content, references, branches, gallery, faq, health (GET)
+                           · quotes (POST)
   api/admin/               Session et suivi des demandes — sous authentification
   api/__sitemap__/urls.get.ts  Les articles, pour qu'un ajout entre au sitemap sans build
   routes/conseils/rss.xml.get.ts   Flux RSS de la rubrique
@@ -439,7 +457,12 @@ server/
   utils/quoteNotification.ts  Alerte équipe + accusé de réception
   utils/quoteValidation.ts    Validation partagée des demandes
   utils/quoteRetention.ts     Durée de conservation et anonymisation
+  utils/quoteAdmission.ts  Quota, doublon et écriture d'une demande, d'un bloc
   utils/rateLimit.ts       Fenêtre glissante en base, repli mémoire
+  utils/verrou.ts          Un seul à la fois par clé, toutes instances confondues
+  utils/empreinteIp.ts     Empreinte à clé d'une adresse IP
+  utils/contenuSite.ts     Contenu public, lu en base une fois toutes les dix minutes
+  utils/apresReponse.ts    Travail qui se termine après la réponse, sur Vercel aussi
   utils/clientIp.ts        Adresse cliente — en-têtes de plate-forme vérifiés
   utils/adminSession.ts, requireAdmin.ts   Session signée de l'espace de suivi
   utils/adminRevocation.ts Jetons révoqués à la déconnexion
@@ -649,16 +672,45 @@ performance.
   chargement).
 - Vignettes de galerie filtrées **retirées du DOM** au lieu d'être masquées en
   CSS : plus d'images invisibles chargées ni de pièges au clavier.
-- Contenu chargé une seule fois et partagé entre les pages
-  (`useAsyncData` + `getCachedData`), réponse API mise en cache 10 min (SWR).
+- Contenu écrit une seule fois, dans le HTML de la page, et partagé entre les
+  pages (`useState`). Pas dans le `_payload.json` : Nuxt télécharge d'avance
+  celui de **chaque lien visible**, et parcourir l'accueil jusqu'en bas en
+  rapportait vingt-sept copies, soit 700 Ko. Les 221 références du catalogue ne
+  voyagent qu'avec la page de leur domaine. `tests/e2e/poids.spec.ts` plafonne
+  ces fichiers : Lighthouse ne fait pas défiler la page, et ne voyait rien.
 - Cinquante-sept pages pré-rendues, assets compressés en gzip et brotli.
 - **Cache des images** : `routeRules` pose `immutable` un an sur `/_ipx/**`
   — ces URL portent format, qualité et dimensions, elles sont adressées par
   leur contenu — et trente jours sur `/images/**`.
 - **Galerie progressive** : neuf vignettes au premier rendu, le reste sur
   demande. Le rendu serveur ne produit que les neuf premières.
-- Qualité des vignettes à 60 : indiscernable à 300 px de large, 13 % de moins
-  sur le fichier.
+- Qualité 60 pour les vignettes, 74 pour les photos en grand
+  (`app/utils/imageSizes.ts`). Ne pas remettre de `quality` globale dans la
+  configuration de `@nuxt/image` : elle l'emporte sur celle des préréglages, et
+  les vignettes partaient à 74. `tests/unit/images.spec.ts` y veille.
+- **L'optimiseur de Vercel n'accepte que ces deux qualités**, les largeurs
+  déclarées et `/images/`. Il est public et compté — 5 000 images par mois sur
+  le forfait gratuit — et acceptait les cent qualités possibles : trente-six
+  fois plus de variantes à fabriquer. Ces bornes gênent un abus sans
+  l'interdire ; quota épuisé, le site sert les photos d'origine.
+
+### Réseau instable
+
+Le site se lit surtout sur mobile, à Lomé, où perdre un fichier pendant un
+chargement est ordinaire. Chaque page arrive complète du build ; ce qui se perd
+ensuite ne doit ni la remplacer par une page d'erreur, ni effacer une saisie.
+
+| Fichier perdu | Ce que fait le site | Où |
+| --- | --- | --- |
+| Le code entier, ou la feuille de style | Redemandés par un script inclus dans la page, sans rechargement | `reprise.server.ts` |
+| Un fichier de code parmi d'autres | La page est rechargée dès que le site répond | `reprise.client.ts` |
+| Les textes traduits | Redemandés ; préchargés avec le code pour gagner un aller-retour | `textes.client.ts`, `textes.server.ts` |
+| Le contenu du site | La page visée est chargée en entier : son HTML l'embarque | `useSiteContent.ts` |
+| Une image refusée par l'optimiseur | La photo d'origine la remplace | `images-secours.client.ts` |
+
+Le formulaire de devis garde ce qui a été saisi avant l'arrivée du code, et
+« Envoyer » ne fait rien d'ici là, au lieu de recharger la page.
+`tests/e2e/reseau-instable.spec.ts` rejoue chacune de ces pertes.
 
 ### SEO
 
@@ -958,15 +1010,15 @@ Deux règles de mise en forme des gabarits sont désactivées, avec le motif
 
 ### Tests unitaires
 
-`tests/unit/`, en environnement Node — **29 suites, 1 014 tests, 2,5 s**. Elles
+`tests/unit/`, en environnement Node — **40 suites, 1 147 tests, 4 s**. Elles
 portent sur des modules purs ; monter un environnement Nuxt complet coûterait
 une minute par exécution sans rien apprendre de neuf.
 
 Le chiffre est gonflé par `i18nParite.spec.ts`, qui engendre une assertion par
-clé de traduction : 754 des 1 014. C'est voulu — un rapport qui nomme la clé
+clé de traduction : 755 des 1 147. C'est voulu — un rapport qui nomme la clé
 fautive vaut mieux qu'un `toEqual` sur deux objets de six cents entrées.
 
-Les sept suites ci-dessous sont celles qui gardent le plus ; les autres
+Les suites ci-dessous sont celles qui gardent le plus ; les autres
 couvrent la session d'administration, le rapport d'erreur, les rapports CSP,
 les couleurs et libellés de branche, les compteurs, les titres de domaine, le
 calcul du matériel de réception, la rubrique Conseils bilingue et les
@@ -979,11 +1031,21 @@ coordonnées de l'entrepôt.
 | `imageSizes.spec.ts` | Les chaînes `sizes`, dont aucun jeton ne doit être nu — le bug a déjà coûté cher |
 | `clientIp.spec.ts` | L'adresse du client : en-tête ignoré sans proxy déclaré, `X-Forwarded-For` lu par la droite, normalisation des formes d'une même adresse |
 | `rateLimit.spec.ts` | Le quota horaire : fenêtre glissante, comptes séparés par adresse, repli en mémoire qui ne s'ouvre pas quand la base tousse |
+| `quoteAdmission.spec.ts`, `verrou.spec.ts` | Des envois simultanés ne dépassent pas le quota, un double clic n'écrit qu'une demande, une file trop longue est refusée |
+| `concurrence.spec.ts` | Les mêmes limites entre **plusieurs instances** — demande une vraie base, cf. ci-dessous |
+| `images.spec.ts` | Chaque `<NuxtImg>` porte une qualité que l'optimiseur de Vercel accepte |
 | `jsonLd.spec.ts` | L'échappement du JSON-LD : un `</script>` venu de la base ne peut pas fermer la balise — cf. « Données structurées » |
 | `i18nParite.spec.ts` | Les deux fichiers de langue se répondent : mêmes clés, mêmes variables (`{email}` perdu en anglais rend une phrase sans adresse), mêmes cibles de liens, mêmes formes plurielles |
 | `texteEnrichi.spec.ts` | La notation des pages légales : gras et liens isolés sans jamais perdre un caractère, marque mal fermée affichée telle quelle plutôt qu'interprétée |
 | `quoteRetention.spec.ts` | La purge nocturne, dont le fait qu'elle ne lie **que des valeurs encodables** — une `Date` nue passait au pilote, la requête était rejetée, et la tâche avalait l'erreur en silence |
 | `cronAuth.spec.ts` | La garde du déclencheur de purge : secret absent, schéma `Bearer` de toute casse, secret tronqué ou rallongé |
+
+`concurrence.spec.ts` se lance contre une base PostgreSQL **jetable** — elle y
+joue les migrations. Sans `TEST_DATABASE_URL`, ses trois tests sont ignorés :
+
+```bash
+TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/tbs_test npm test
+```
 
 ### Tests de bout en bout
 
@@ -991,14 +1053,15 @@ coordonnées de l'entrepôt.
 Nitro) et non sur le serveur de développement : le pré-rendu, l'hydratation et
 les en-têtes y sont ceux du site livré.
 
-**17 fichiers, 91 parcours**, répartis en deux projets : `bureau` (Desktop
+**19 fichiers, 103 parcours**, répartis en deux projets : `bureau` (Desktop
 Chrome) et `mobile` (Pixel 7). Ils couvrent l'envoi d'une demande de devis et
 sa variante par branche, la rotation du hero d'accueil (ordre, cadence,
 arrêt), la galerie et sa visionneuse, les dix-sept pages de domaine, le
 panneau des domaines, les redirections 301 des anciennes adresses de branche,
 les en-têtes de sécurité, la version anglaise — pages légales comprises,
-avec l'avertissement qui renvoie au texte français — et la navigation tactile
-(tiroir, secteurs, grilles). Aucune base n'est requise — la dégradation
+avec l'avertissement qui renvoie au texte français —, la navigation tactile
+(tiroir, secteurs, grilles), le poids des données et les pertes de fichiers
+d'un réseau instable. Aucune base n'est requise — la dégradation
 gracieuse fait partie de ce qui est vérifié.
 
 > **Une limite à connaître.** Les parcours tournent sur le serveur Node, où
@@ -1292,7 +1355,7 @@ purge ne part pas : le silence est la panne.
 
 ```bash
 curl -H "authorization: Bearer $CRON_SECRET" https://www.tbstogo.com/api/tasks/anonymise
-# {"count":0,"cutoff":"…","tentatives":0}
+# {"count":0,"cutoff":"…","tentatives":0,"revocations":0,"empreintes":0}
 ```
 
 #### 4. L'espace de suivi
@@ -1474,6 +1537,12 @@ created_at)` est là pour ça. Il vaut donc pour toutes les instances à la fois
 y compris derrière un hébergement sans serveur où chaque requête peut tomber
 sur un processus neuf. Sans `DATABASE_URL`, le compte retombe en mémoire du
 processus : mono-instance, et remis à zéro à chaque démarrage.
+
+Compter puis écrire, en deux temps, ne limitait rien face à des envois
+**simultanés** : tous lisaient le même compte. Les deux gestes se font donc sous
+un verrou propre à l'adresse (`server/utils/verrou.ts`) — une file dans le
+processus, plus un verrou PostgreSQL entre instances. Il en va de même des
+tentatives de connexion à l'espace de suivi.
 
 Encore faut-il savoir *qui* demande. `X-Forwarded-For` est un en-tête de
 requête, écrit par le client : le lire sans proxy de confiance devant revient

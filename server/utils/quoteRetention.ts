@@ -15,7 +15,7 @@
  * qu'un `NULL` — et ce marqueur sert aussi de garde d'idempotence : une ligne
  * déjà traitée n'est pas reprise au passage suivant.
  */
-import { and, lt, ne, sql } from 'drizzle-orm'
+import { and, isNotNull, lt, ne, sql } from 'drizzle-orm'
 import type { useDb } from '../database/client'
 import * as schema from '../database/schema'
 
@@ -95,6 +95,33 @@ export function buildAnonymiseQuery(db: Database, cutoff: Date) {
       ),
     )
     .returning({ id: q.id })
+}
+
+/** Au-delà, l'empreinte d'adresse d'une demande ne sert plus à rien. */
+export const EMPREINTE_TTL_MS = 24 * 60 * 60 * 1000
+
+/** Requête d'effacement des empreintes, isolée elle aussi pour être relue. */
+export function buildFingerprintPurgeQuery(db: Database, now = new Date()) {
+  const { quoteRequests: q } = schema
+
+  return db
+    .update(q)
+    .set({ ipHash: null })
+    .where(and(isNotNull(q.ipHash), lt(q.createdAt, new Date(now.getTime() - EMPREINTE_TTL_MS))))
+    .returning({ id: q.id })
+}
+
+/**
+ * Efface l'empreinte d'adresse des demandes de plus de 24 heures.
+ *
+ * Elle compte les envois d'une heure et reconnaît les doublons de dix minutes ;
+ * ensuite, plus aucun code ne la lit. La garder les vingt-quatre mois du devis
+ * n'avait pas de raison d'être, et les empreintes d'avant le 23 décembre 2026
+ * sont de simples SHA-256, dont l'adresse se retrouve — cf. `empreinteIp.ts`.
+ * Ce passage les efface aussi.
+ */
+export async function purgeQuoteFingerprints(db: Database, now = new Date()): Promise<number> {
+  return (await buildFingerprintPurgeQuery(db, now)).length
 }
 
 /**

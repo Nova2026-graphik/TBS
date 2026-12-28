@@ -20,6 +20,8 @@
 import { and, eq, gt, lt, sql } from 'drizzle-orm'
 import type { useDb } from '../database/client'
 import * as schema from '../database/schema'
+import { sousVerrou, VerrouIndisponible } from './verrou'
+import type { Lecteur } from './verrou'
 
 type Database = NonNullable<ReturnType<typeof useDb>>
 
@@ -95,6 +97,16 @@ function recordInMemory(key: string, now: number): void {
   memoryBuckets.set(key, hits)
 }
 
+/** Retire un coup enregistré à `at` — la tentative qu'il comptait a réussi. */
+function forgetInMemory(key: string, at: number): void {
+  const hits = memoryBuckets.get(key)
+  const index = hits?.indexOf(at) ?? -1
+  if (!hits || index < 0) return
+
+  hits.splice(index, 1)
+  if (hits.length === 0) memoryBuckets.delete(key)
+}
+
 /** Remet le compteur en mémoire à zéro (tests). */
 export function resetRateLimitMemory(): void {
   memoryBuckets.clear()
@@ -114,7 +126,7 @@ export function memoryBucketCount(): number {
  * la table et ne consomme pas le quota. C'est le comportement voulu, la limite
  * vise l'inondation du carnet de demandes.
  */
-async function countRecentRequests(db: Database, ipHash: string, since: Date): Promise<number> {
+export async function countRecentRequests(db: Lecteur, ipHash: string, since: Date): Promise<number> {
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(schema.quoteRequests)
@@ -125,6 +137,10 @@ async function countRecentRequests(db: Database, ipHash: string, since: Date): P
 
 /**
  * Décide si cette empreinte d'IP a dépassé son quota horaire.
+ *
+ * C'est un **premier tri**, qui refuse à peu de frais une adresse déjà au
+ * plafond. Il ne suffit pas : des envois simultanés le franchissent ensemble.
+ * Le compte qui fait foi est refait sous verrou par `admettreDevis`.
  *
  * En cas de base injoignable, on retombe sur la mémoire plutôt que de laisser
  * passer : la requête va de toute façon échouer à l'insertion, mais le quota
@@ -150,64 +166,95 @@ export async function isQuoteRateLimited(
 
 /* ── Ouverture de session sur l'espace de suivi ────────────────────────────── */
 
-/**
- * Tentatives de connexion échouées dans la fenêtre.
- *
- * Le comptage porte sur les **échecs seuls**. Une réussite ne consomme rien :
- * dix ouvertures de session légitimes dans l'heure — deux personnes, quelques
- * onglets, un cookie expiré — verrouillaient l'accès, et un garde-fou qui
- * punit l'usage normal finit par être désactivé.
- */
-export async function isAdminRateLimited(
-  db: Database | null,
-  ipHash: string,
-  limit: number,
-  now: Date = new Date(),
-): Promise<RateLimitResult> {
-  if (!db) {
-    const hits = countInMemory(ipHash, now.getTime())
-    return { limited: hits >= limit, scope: 'memory', hits }
-  }
+export interface AdminAttempt extends RateLimitResult {
+  /** À appeler quand le mot de passe est bon : la tentative ne coûte rien. */
+  release: () => Promise<void>
+}
 
-  try {
-    const since = new Date(now.getTime() - WINDOW_MS)
-    const [row] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(schema.adminAttempts)
-      .where(and(eq(schema.adminAttempts.ipHash, ipHash), gt(schema.adminAttempts.createdAt, since)))
+const RIEN_A_RENDRE = async (): Promise<void> => {}
 
-    const hits = row?.count ?? 0
-    return { limited: hits >= limit, scope: 'database', hits }
-  }
-  catch (error) {
-    // Une base qui tousse ne doit pas ouvrir la porte en grand.
-    console.error('[admin] comptage des tentatives impossible, repli en mémoire :', error)
-    const hits = countInMemory(ipHash, now.getTime())
-    return { limited: hits >= limit, scope: 'memory', hits }
+/** Même règle en mémoire, sans base. Tout se joue d'un trait, sans attente. */
+function reserveInMemory(key: string, limit: number, now: number): AdminAttempt {
+  const hits = countInMemory(key, now)
+  if (hits >= limit) return { limited: true, scope: 'memory', hits, release: RIEN_A_RENDRE }
+
+  recordInMemory(key, now)
+  return {
+    limited: false,
+    scope: 'memory',
+    hits,
+    release: async () => forgetInMemory(key, now),
   }
 }
 
 /**
- * Enregistre un échec d'authentification.
+ * Réserve une tentative de connexion **avant** de regarder le mot de passe.
  *
- * Ne lève jamais : le refus d'accès a déjà eu lieu, et une écriture manquée ne
- * doit pas transformer un 401 en 500 — ce qui apprendrait à l'attaquant que
- * quelque chose s'est passé.
+ * L'échec était noté après coup : entre le compte et la note, tout ce qui
+ * arrivait en même temps passait — 208 mots de passe essayés pour dix permis.
+ * La place est maintenant prise d'abord, sous verrou, et rendue si le mot de
+ * passe est bon. Un échec n'a rien à faire : la réservation est sa trace.
+ *
+ * Une réussite ne consomme donc toujours rien. Dix ouvertures de session
+ * légitimes dans l'heure — deux personnes, quelques onglets, un cookie expiré
+ * — verrouillaient l'accès, et un garde-fou qui punit l'usage normal finit par
+ * être désactivé.
  */
-export async function recordAdminFailure(
+export async function reserveAdminAttempt(
   db: Database | null,
   ipHash: string,
+  limit: number,
   now: Date = new Date(),
-): Promise<void> {
-  recordInMemory(ipHash, now.getTime())
-
-  if (!db) return
+): Promise<AdminAttempt> {
+  const at = now.getTime()
+  if (!db) return reserveInMemory(ipHash, limit, at)
 
   try {
-    await db.insert(schema.adminAttempts).values({ ipHash })
+    const t = schema.adminAttempts
+    const { hits, id } = await sousVerrou(db, ipHash, async (tx) => {
+      const [row] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(t)
+        .where(and(eq(t.ipHash, ipHash), gt(t.createdAt, new Date(at - WINDOW_MS))))
+
+      const hits = row?.count ?? 0
+      if (hits >= limit) return { hits, id: null }
+
+      const [reservee] = await tx.insert(t).values({ ipHash }).returning({ id: t.id })
+      return { hits, id: reservee?.id ?? null }
+    })
+
+    if (id === null) return { limited: true, scope: 'database', hits, release: RIEN_A_RENDRE }
+
+    // Doublé en mémoire : une base qui tombe en pleine attaque ne remet pas
+    // le compteur à zéro.
+    recordInMemory(ipHash, at)
+
+    return {
+      limited: false,
+      scope: 'database',
+      hits,
+      release: async () => {
+        forgetInMemory(ipHash, at)
+        try {
+          await db.delete(t).where(eq(t.id, id))
+        }
+        catch (error) {
+          // Une place non rendue se libère seule au bout d'une heure : elle ne
+          // doit pas faire échouer une connexion réussie.
+          console.error('[admin] tentative réussie non décomptée :', error)
+        }
+      },
+    }
   }
   catch (error) {
-    console.error('[admin] tentative non enregistrée :', error)
+    // Trop d'essais simultanés pour obtenir son tour : c'est un robot.
+    if (error instanceof VerrouIndisponible) {
+      return { limited: true, scope: 'database', hits: limit, release: RIEN_A_RENDRE }
+    }
+    // Une base qui tousse ne doit pas ouvrir la porte en grand.
+    console.error('[admin] comptage des tentatives impossible, repli en mémoire :', error)
+    return reserveInMemory(ipHash, limit, at)
   }
 }
 

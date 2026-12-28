@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  isAdminRateLimited,
   isQuoteRateLimited,
   isRateLimitedInMemory,
   MAX_MEMORY_BUCKETS,
   memoryBucketCount,
-  recordAdminFailure,
+  reserveAdminAttempt,
   resetRateLimitMemory,
   WINDOW_MS,
 } from '../../server/utils/rateLimit'
+import { baseEnPanne, fausseBase } from './fausseBase'
 
 type Database = Parameters<typeof isQuoteRateLimited>[0]
 
@@ -84,93 +84,88 @@ describe('décompte en base', () => {
 
 /* ── Ouverture de session sur l'espace de suivi ────────────────────────────── */
 
-/** Base qui accepte une insertion et compte `hits` tentatives. */
-function baseAdmin(hits: number, insertions: string[] = []): Database {
-  const chain = {
-    select: () => chain,
-    from: () => chain,
-    where: () => Promise.resolve([{ count: hits }]),
-    insert: () => ({
-      values: (row: { ipHash: string }) => {
-        insertions.push(row.ipHash)
-        return Promise.resolve()
-      },
-    }),
-  }
-  return chain as unknown as Database
-}
-
-describe('limiteur de la page de connexion', () => {
+/** Le même contrat, avec et sans base : seul l'endroit du compte change. */
+describe.each([
+  { ou: 'en mémoire', scope: 'memory', creer: () => null },
+  { ou: 'en base', scope: 'database', creer: () => fausseBase().db },
+])('limiteur de la page de connexion, $ou', ({ scope, creer }) => {
   it('ne compte pas les connexions réussies', async () => {
     // Le cas qui verrouillait l'accès aux personnes autorisées : dix
     // ouvertures de session dans l'heure, toutes légitimes.
+    const db = creer()
     for (let i = 0; i < 20; i++) {
-      expect((await isAdminRateLimited(null, 'ip', 10)).limited).toBe(false)
+      const tentative = await reserveAdminAttempt(db, 'ip', 10)
+      expect(tentative).toMatchObject({ limited: false, scope })
+      await tentative.release()
     }
   })
 
   it('verrouille après dix échecs, et pas avant', async () => {
+    const db = creer()
     for (let i = 0; i < 10; i++) {
-      expect((await isAdminRateLimited(null, 'ip', 10)).limited).toBe(false)
-      await recordAdminFailure(null, 'ip')
+      expect(await reserveAdminAttempt(db, 'ip', 10)).toMatchObject({ limited: false, hits: i })
     }
-    expect((await isAdminRateLimited(null, 'ip', 10)).limited).toBe(true)
+    expect(await reserveAdminAttempt(db, 'ip', 10)).toMatchObject({ limited: true, scope })
+  })
+
+  /**
+   * La faille du 23 décembre 2026 : l'échec était noté après la vérification,
+   * et 208 mots de passe sur 500 étaient essayés d'un seul paquet.
+   */
+  it('n’en laisse pas passer plus de dix, même en un seul paquet', async () => {
+    const db = creer()
+    const tentatives = await Promise.all(
+      Array.from({ length: 500 }, () => reserveAdminAttempt(db, 'ip', 10)),
+    )
+
+    expect(tentatives.filter(t => !t.limited)).toHaveLength(10)
   })
 
   it('sépare les adresses', async () => {
-    for (let i = 0; i < 10; i++) await recordAdminFailure(null, 'ip-a')
+    const db = creer()
+    for (let i = 0; i < 10; i++) await reserveAdminAttempt(db, 'ip-a', 10)
 
-    expect((await isAdminRateLimited(null, 'ip-a', 10)).limited).toBe(true)
-    expect((await isAdminRateLimited(null, 'ip-b', 10)).limited).toBe(false)
+    expect((await reserveAdminAttempt(db, 'ip-a', 10)).limited).toBe(true)
+    expect((await reserveAdminAttempt(db, 'ip-b', 10)).limited).toBe(false)
   })
 
   it('oublie les échecs sortis de la fenêtre', async () => {
+    const db = creer()
     const debut = Date.now()
-    for (let i = 0; i < 10; i++) await recordAdminFailure(null, 'ip', new Date(debut))
+    for (let i = 0; i < 10; i++) await reserveAdminAttempt(db, 'ip', 10, new Date(debut))
 
-    expect((await isAdminRateLimited(null, 'ip', 10, new Date(debut))).limited).toBe(true)
-    expect((await isAdminRateLimited(null, 'ip', 10, new Date(debut + WINDOW_MS + 1))).limited)
+    expect((await reserveAdminAttempt(db, 'ip', 10, new Date(debut))).limited).toBe(true)
+    // Une minute de marge : la base date ses lignes elle-même.
+    expect((await reserveAdminAttempt(db, 'ip', 10, new Date(debut + WINDOW_MS + 60_000))).limited)
       .toBe(false)
   })
+})
 
-  it('compte en base dès qu’une base répond', async () => {
-    const resultat = await isAdminRateLimited(baseAdmin(10), 'ip', 10)
+describe('limiteur de la page de connexion, base en panne', () => {
+  it('retombe en mémoire, sans ouvrir la porte ni oublier les échecs déjà comptés', async () => {
+    const journal = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { db } = fausseBase()
 
-    expect(resultat.scope).toBe('database')
-    expect(resultat.limited).toBe(true)
+    for (let i = 0; i < 6; i++) await reserveAdminAttempt(db, 'ip', 10)
+    for (let i = 0; i < 4; i++) {
+      expect(await reserveAdminAttempt(baseEnPanne(), 'ip', 10)).toMatchObject({ limited: false, scope: 'memory' })
+    }
+
+    expect(await reserveAdminAttempt(baseEnPanne(), 'ip', 10)).toMatchObject({ limited: true, scope: 'memory' })
+    journal.mockRestore()
   })
 
-  it('écrit l’échec en base', async () => {
-    const insertions: string[] = []
-    await recordAdminFailure(baseAdmin(0, insertions), 'empreinte')
+  it('ne fait pas échouer une connexion réussie dont la place n’a pu être rendue', async () => {
+    const journal = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { db } = fausseBase()
+    const tentative = await reserveAdminAttempt(
+      { ...db, delete: () => ({ where: () => Promise.reject(new Error('connexion perdue')) }) } as unknown as Database,
+      'ip',
+      10,
+    )
 
-    expect(insertions).toEqual(['empreinte'])
-  })
-
-  it('retombe en mémoire si la base tousse, sans ouvrir la porte', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    const enPanne = {
-      select: () => {
-        throw new Error('connexion perdue')
-      },
-    } as unknown as Database
-
-    for (let i = 0; i < 10; i++) await recordAdminFailure(null, 'ip')
-    const resultat = await isAdminRateLimited(enPanne, 'ip', 10)
-
-    expect(resultat.scope).toBe('memory')
-    expect(resultat.limited).toBe(true)
-  })
-
-  it('ne lève jamais quand l’écriture échoue', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    const enPanne = {
-      insert: () => ({ values: () => Promise.reject(new Error('table absente')) }),
-    } as unknown as Database
-
-    // Le refus d'accès a déjà eu lieu : une écriture manquée ne doit pas
-    // transformer un 401 en 500, ce qui renseignerait l'attaquant.
-    await expect(recordAdminFailure(enPanne, 'ip')).resolves.toBeUndefined()
+    await expect(tentative.release()).resolves.toBeUndefined()
+    journal.mockRestore()
   })
 })
 

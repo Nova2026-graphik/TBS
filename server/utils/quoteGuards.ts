@@ -32,6 +32,7 @@
 import { and, desc, eq, gt, isNotNull, sql } from 'drizzle-orm'
 import type { useDb } from '../database/client'
 import * as schema from '../database/schema'
+import type { Lecteur } from './verrou'
 
 type Database = NonNullable<ReturnType<typeof useDb>>
 
@@ -64,7 +65,7 @@ export function shouldAcknowledge(counts: AckCounts): boolean {
  * minutes, ou `null`. Passe par l'index `(ip_hash, created_at)`.
  */
 export async function findDuplicateQuote(
-  db: Database,
+  db: Lecteur,
   candidate: { ipHash: string, phone: string, message: string },
   now: Date = new Date(),
 ): Promise<string | null> {

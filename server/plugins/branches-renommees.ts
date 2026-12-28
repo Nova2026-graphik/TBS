@@ -39,7 +39,7 @@ export default defineNitroPlugin((nitroApp) => {
 
     // ── le segment de route ────────────────────────────────────────────────
     const segment = SEGMENT.exec(url.pathname)
-    const nouveauSegment = segment && ANCIENS_SLUGS[segment[2]!]
+    const nouveauSegment = segment && ANCIENS_SLUGS.get(segment[2]!)
     if (segment && nouveauSegment) {
       const reste = url.searchParams.toString()
       await sendRedirect(
@@ -54,7 +54,7 @@ export default defineNitroPlugin((nitroApp) => {
     if (!AVEC_PARAMETRE.test(url.pathname)) return
 
     const branche = url.searchParams.get('branche')
-    const nouveau = branche && ANCIENS_SLUGS[branche]
+    const nouveau = branche && ANCIENS_SLUGS.get(branche)
     if (!nouveau) return
 
     url.searchParams.set('branche', nouveau)

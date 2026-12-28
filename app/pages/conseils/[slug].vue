@@ -27,7 +27,11 @@ if (!article.value) {
 
 const { data: voisins } = await useAsyncData(
   () => `conseils-voisins-${collection.value}-${route.params.slug}`,
-  () => queryCollection(collection.value).order('publishedAt', 'DESC').limit(4).all(),
+  () => queryCollection(collection.value)
+    .order('publishedAt', 'DESC')
+    .limit(4)
+    .select('path', 'title', 'shortTitle', 'description', 'image', 'imageAlt')
+    .all(),
   { watch: [collection] },
 )
 
